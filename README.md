@@ -22,11 +22,24 @@ allocation. `totalOrder` combines the price and delivery quotes, then
 `decideOrder` uses the total and allocation to accept or refuse the order.
 Steps consume named artifacts without calling each other.
 
-Read [the workflow](examples/create-order/workflow.ts) to see its direct
-imports from `steps/`. Follow [the create-order guide](examples/create-order/README.md)
-to install the packed package, run both adapters, and see an accepted order
-and a business refusal. The example's tests check the joins, trace lineage,
-and isolation between concurrent requests.
+Run a two-notebook order from this checkout with Node.js 22.13 or later.
+
+```sh
+npm ci --ignore-scripts
+npm run build
+node --experimental-strip-types examples/create-order/cli.ts '{
+  "orderId": "example-order", "sku": "sample-notebook", "quantity": 2,
+  "destination": "metro", "service": "standard", "maxTotalCents": 1100
+}'
+```
+
+The receipt includes the `central` warehouse and a total of 1,100 cents.
+Change `service` to `express` with the same budget to get a `price-limit` refusal.
+
+Open `workflow.ts` to see the composition, then follow any step's direct
+imports to its contract and handler. The app guide shows the same order over
+HTTP and explains how to run it from an installed package.
+[Workflow](examples/create-order/workflow.ts) · [Create-order guide](examples/create-order/README.md)
 
 ## Smaller examples
 
