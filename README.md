@@ -50,6 +50,8 @@ npm run check:full
 
 In an application using the installed package, run `owenflow-check` from its root. Pass `--plan` to see which suites the diff selects, or `--full` to run every enrolled suite. [Application verification guide](docs/trusted-pr-scope.md#verify-an-application)
 
+On an npm lockfile change, the CLI also shows which steps reach changed package versions through their runtime imports. Lockfile changes still select the full suite. [Read a dependency report](docs/trusted-pr-scope.md#understand-a-dependency-upgrade)
+
 ## Examples and references
 
 - [Create order](examples/create-order/README.md) shows domain ownership, fork and join, two transports, and reuse across workflows.
