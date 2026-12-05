@@ -33,4 +33,5 @@ jobs:
           path-to-document: 'https://github.com/typicalday/owenflow/blob/main/.github/CLA.md'
           branch: 'cla-signatures'
           path-to-signatures: 'signatures/version1/cla.json'
+          allowlist: 'alexattd,nullbtb,dependabot[bot],*[bot]'
           lock-pullrequest-aftermerge: false
