@@ -47,7 +47,9 @@ Run `owenflow-check --base "$approved_base_sha" --plan` on a change to `package-
 
 For example, suppose a shipping step imports a carrier SDK through a private helper. The SDK uses one copy of a decimal library, while a refund step reaches a different copy. Upgrading only the carrier SDK's copy gives the reviewer a path from the shipping step to the changed package. The refund step's unchanged copy does not appear among the reported changes. Use `import type` for declarations that should have no runtime dependency.
 
-The report describes npm's locked package graph. A package can declare dependencies it uses only on some targets. Build plugins, the test runner, and application-wide runtime behavior can also affect suites outside a step. Read any coverage limitations alongside the paths. Every lockfile change still requires the full suite. Existing step import rules also apply, including when reviewing a proposed external import. A reported path grants no permission to use a library.
+Read the confirmed paths alongside the coverage notes. For example, a helper can use a statically imported library and also load an optional module dynamically. The CLI can show an upgrade to the static dependency and flag the dynamic load as unknown in the same report. Workspace ownership or a bundler alias can change which package an import reaches. When the CLI detects a resolution setup it cannot establish, it reports that limitation.
+
+The report describes npm's locked package graph. A package can declare dependencies it uses only on some targets. Build plugins, the test runner, and application-wide runtime behavior can also affect suites outside a step. Every lockfile change still requires the full suite. Existing step import rules also apply, including when reviewing a proposed external import. A reported path grants no permission to use a library.
 
 ## Check a delegated step in your application
 

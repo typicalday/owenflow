@@ -90,6 +90,26 @@ test('finds installation roots independently for examples and retains unknown de
   assert.ok(result.limitations.includes(`Current: ${app}/package-lock.json: Invalid JSON`));
 });
 
+test('checks enclosing npm workspace ownership before trusting a nested lockfile', async (t) => {
+  for (const [app, owned] of [['examples/packages/rates', true], ['examples/rates', false]]) {
+    await t.test(app, (t) => {
+      const { root, source, write, commit } = fixture(t, app);
+      write('package.json', { ...pkg, workspaces: ['examples/packages/*'] });
+      source('package.json', { ...pkg, name: 'rates' });
+      source('package-lock.json', lock('1.0.0'));
+      const baseline = commit();
+      source('package-lock.json', lock('1.1.0'));
+      const result = buildStepDependencyReport(root, {
+        baseline, changed: [`${app}/package-lock.json`], examples: true,
+      });
+      assert.equal(result.available, true);
+      assert.deepEqual(result.affectedSteps.map(({ path }) => path), owned ? [] : [`${app}/${step}`]);
+      assert.equal(result.limitations.filter((line) => line.includes('Unsupported npm workspace resolution')).length,
+        owned ? 2 : 0);
+    });
+  }
+});
+
 test('reports the step using a changed nested copy while preserving attribution in a large lockfile', (t) => {
   const { root, source, write, commit } = fixture(t);
   const manifest = { ...pkg, dependencies: { ...deps, decimal: '9.0.0' } };
@@ -117,6 +137,45 @@ test('reports dynamic and undeclared runtime imports without treating the baseli
   assert.deepEqual(result.affectedSteps, []);
   assert.ok(result.limitations.some((line) => line.includes('Unsupported dynamic load')));
   assert.ok(result.limitations.some((line) => line.includes('Undeclared runtime package undeclared')));
+});
+
+test('reports confirmed dependency changes alongside unsupported dynamic loads', (t) => {
+  const { root, source, write, commit } = fixture(t);
+  source(helper, "import { format } from 'formatter';\nexport const load = (name) => import(name);\n");
+  const baseline = commit();
+  write('package-lock.json', lock('1.1.0'));
+  const result = buildStepDependencyReport(root, { baseline, changed: ['package-lock.json'] });
+  const chain = (version) => [
+    step, helper, 'formatter@1.0.0',
+    `decimal@${version} (node_modules/formatter/node_modules/decimal)`,
+  ];
+  assert.deepEqual(result.affectedSteps, [{
+    path: step,
+    reasons: ['Runtime dependency changed for import "formatter"'],
+    before: [chain('1.0.0')],
+    after: [chain('1.1.0')],
+  }]);
+  for (const label of ['Baseline', 'Current']) {
+    assert.ok(result.limitations.includes(
+      `${label}: ${step} -> ${helper}: Unsupported dynamic load, import alias, or runtime re-export`,
+    ));
+  }
+});
+
+test('warns about unchanged build resolution config when only a lockfile changes', (t) => {
+  const app = 'examples/rates';
+  const { root, source, write, commit } = fixture(t, app);
+  source('vite.config.mjs', "export default { resolve: { alias: { formatter: './local.js' } } };\n");
+  const baseline = commit();
+  write('package-lock.json', lock('1.1.0'));
+  const result = buildStepDependencyReport(root, { baseline, changed: ['package-lock.json'], examples: true });
+  assert.equal(result.available, true);
+  assert.deepEqual(result.affectedSteps, []);
+  for (const label of ['Baseline', 'Current']) {
+    assert.ok(result.limitations.includes(
+      `${label}: ${app}/${step}: Unsupported build resolution in ${app}/vite.config.mjs`,
+    ));
+  }
 });
 
 test('rejects symlinked candidate implementation sources without reading their targets', (t) => {

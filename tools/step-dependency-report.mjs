@@ -1,4 +1,4 @@
-import { constants, closeSync, fstatSync, globSync, lstatSync, openSync, readFileSync } from 'node:fs';
+import { constants, closeSync, fstatSync, globSync, lstatSync, openSync, readdirSync, readFileSync } from 'node:fs';
 import { isBuiltin } from 'node:module';
 import { join, posix } from 'node:path';
 import { git, gitCheckout } from './check-selection.mjs';
@@ -11,6 +11,7 @@ const lockPath = 'package-lock.json';
 const exampleInventory = /^examples\/.+\/\.owenflow-policy\.json$/u;
 const ignoredDirectories = ['.git', 'node_modules', 'dist'];
 const npmConfiguration = /(?:^|\/)(?:\.npmrc|npm-shrinkwrap\.json|(?:yarn|pnpm|bun)\.lock(?:b|\.yaml)?)$/u;
+const opaqueResolutionConfig = /^(?:rollup|vite|webpack|esbuild|babel|next|swc)\.config\.[^/]+$/u;
 
 function requirePath(path) {
   if (!/^(?:[\w.-]+\/)*[\w.-]+$/u.test(path) || path.split('/').some((part) => part === '.' || part === '..')) {
@@ -91,7 +92,7 @@ function readJson(read, path) {
   return contents;
 }
 
-function snapshot(read) {
+function snapshot(read, findOpaqueConfig) {
   const content = new Map();
   const json = new Map();
   const memoize = (cache, fetch) => (path) => {
@@ -99,7 +100,11 @@ function snapshot(read) {
     return cache.get(path);
   };
   const source = memoize(content, read);
-  return { read: source, json: memoize(json, (path) => readJson(source, path)) };
+  return {
+    read: source,
+    json: memoize(json, (path) => readJson(source, path)),
+    opaqueConfig: memoize(new Map(), findOpaqueConfig),
+  };
 }
 
 function stepInventory(inventory, app) {
@@ -135,8 +140,10 @@ function matchesAlias(pattern, specifier) {
     specifier.startsWith(pattern.slice(0, star)) && specifier.endsWith(pattern.slice(star + 1));
 }
 
-function checkResolutionConfig(read, file, specifier) {
+function checkResolutionConfig({ read, opaqueConfig }, file, specifier) {
   for (const directory of ancestors(posix.dirname(file))) {
+    const opaque = opaqueConfig(directory);
+    if (opaque) throw new Error(`Unsupported build resolution in ${posix.join(directory, opaque)}`);
     for (const name of ['tsconfig.json', 'jsconfig.json']) {
       const path = posix.join(directory, name);
       const text = read(path);
@@ -148,6 +155,22 @@ function checkResolutionConfig(read, file, specifier) {
           Object.keys(options?.paths ?? {}).some((pattern) => matchesAlias(pattern, specifier))) {
         throw new Error(`Unsupported build resolution for ${specifier} in ${path}`);
       }
+    }
+  }
+}
+
+function checkEnclosingWorkspaces(json, installationDirectory) {
+  for (const directory of ancestors(posix.dirname(installationDirectory))) {
+    const manifestPath = posix.join(directory, packagePath);
+    const workspace = json(manifestPath)?.workspaces;
+    if (workspace === undefined) continue;
+    const relative = posix.relative(directory, installationDirectory);
+    // Only rule out ownership for simple positive patterns with unambiguous path matching.
+    if (!Array.isArray(workspace) || workspace.some((pattern) =>
+      typeof pattern !== 'string' || !/^(?:(?:[\w.-]+|\*)\/)*(?:[\w.-]+|\*)$/u.test(pattern) ||
+      pattern.split('/').some((part) => part === '.' || part === '..') ||
+      [...ancestors(relative)].some((path) => posix.matchesGlob(path, pattern)))) {
+      throw new Error(`Unsupported npm workspace resolution in ${manifestPath}`);
     }
   }
 }
@@ -176,6 +199,7 @@ function installation({ read, json }, file, name) {
     if (declared.some((key) => /[:/\\]/u.test(manifest[key][name]))) {
       throw new Error(`Unsupported source or alias for ${name} in ${manifestPath}`);
     }
+    if (directory !== '.') checkEnclosingWorkspaces(json, directory);
     return { directory, lockfile, lockfilePath };
   }
   throw new Error(`No npm installation found for ${name}`);
@@ -236,14 +260,14 @@ function traceStep(snapshot, step, privateFiles, limitation) {
                 specifier !== (relative.startsWith('../') ? relative : `./${relative}`)) {
               throw new Error(`Undeclared or unsupported local runtime import ${specifier}`);
             }
-            checkResolutionConfig(read, file, specifier);
+            checkResolutionConfig(snapshot, file, specifier);
             visit(target, [...chain, target]);
             continue;
           }
           if (isBuiltin(specifier)) throw new Error(`Node built-in ${specifier} has no npm lockfile identity`);
           const pkg = /^(?<name>(?:@[a-z\d][a-z\d._-]*\/)?[a-z\d][a-z\d._-]*)(?:\/[a-z\d._/-]+)?$/u.exec(specifier);
           if (!pkg) throw new Error(`Unsupported runtime import or alias ${specifier}`);
-          checkResolutionConfig(read, file, specifier);
+          checkResolutionConfig(snapshot, file, specifier);
           const { directory, lockfile, lockfilePath } = installation(snapshot, file, pkg.groups.name);
           const trace = traceNpmDependency(lockfile, { specifier, from: posix.relative(directory, file) });
           if (trace.status !== 'known') throw new Error(`${specifier}: ${trace.reason}`);
@@ -313,8 +337,14 @@ export function buildStepDependencyReport(root, { baseline, changed, examples = 
   try {
     const { treeRoot, prefix } = gitCheckout(root);
     const baselineSnapshot = baselineReader(treeRoot, baseline);
-    const baseSnapshot = snapshot(baselineSnapshot.read);
-    const currentSnapshot = snapshot(candidateReader(treeRoot));
+    const baselineConfigs = new Map();
+    for (const path of baselineSnapshot.paths) {
+      const name = posix.basename(path);
+      if (opaqueResolutionConfig.test(name)) baselineConfigs.set(posix.dirname(path), name);
+    }
+    const baseSnapshot = snapshot(baselineSnapshot.read, (directory) => baselineConfigs.get(directory));
+    const currentSnapshot = snapshot(candidateReader(treeRoot), (directory) =>
+      readdirSync(join(treeRoot, directory)).sort().find((name) => opaqueResolutionConfig.test(name)));
     const manifests = examples ? [...new Set([
       ...baselineSnapshot.paths.filter((path) => path.startsWith(prefix) && exampleInventory.test(path.slice(prefix.length)) &&
         !path.slice(prefix.length).split('/').some((part) => ignoredDirectories.includes(part))),
@@ -333,7 +363,8 @@ export function buildStepDependencyReport(root, { baseline, changed, examples = 
       for (const key of [...new Set([...base.keys(), ...current.keys()])].sort()) {
         const previous = base.get(key);
         const next = current.get(key);
-        if (uncertain(before, path, previous ?? next) || uncertain(after, path, next ?? previous)) continue;
+        if (!previous && uncertain(before, path, next)) continue;
+        if (!next && uncertain(after, path, previous)) continue;
         if (!differs(previous, next)) continue;
         finding.reasons.add(`Runtime dependency changed for import ${JSON.stringify((next ?? previous).specifier)}`);
         if (previous && next && previous.dependency.version === next.dependency.version) {
@@ -365,8 +396,8 @@ export function buildStepDependencyReport(root, { baseline, changed, examples = 
             }
           }
         }
-      } else if (npmConfiguration.test(path) ||
-          /(?:^|\/)(?:[jt]sconfig[^/]*\.json|(?:rollup|vite|webpack|esbuild|babel|next|swc)\.config\.[^/]+)$/u.test(path)) {
+      } else if (npmConfiguration.test(path) || opaqueResolutionConfig.test(posix.basename(path)) ||
+          /^[jt]sconfig[^/]*\.json$/u.test(posix.basename(path))) {
         limitations.add(`${path}: changed build or package resolution configuration has unknown step impact`);
       }
     }
