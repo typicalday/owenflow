@@ -1,8 +1,8 @@
 # Create an order through Hono or the CLI
 
 Both adapters call `createOrder`. The owner declares what enables each step in
-[the workflow](workflow.ts), and the runtime can start pricing and allocation
-as soon as the request and their respective fixture data are ready.
+[the workflow](workflow.ts). Once `read-order` publishes the items, pricing and
+allocation can start independently with their respective fixture data.
 
 | Step | Reads | Produces |
 | --- | --- | --- |
