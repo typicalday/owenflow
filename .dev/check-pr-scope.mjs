@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 
 const shaPattern = /^[a-f0-9]{40}$/u;
-const stepPattern = /^examples\/[A-Za-z0-9_-]+\/steps\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.ts$/u;
+const stepPattern = /^examples\/(?:[A-Za-z0-9_-]+\/)+steps\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.ts$/u;
 const fileStatuses = new Set(['added', 'removed', 'modified', 'renamed', 'copied', 'changed', 'unchanged']);
 const decisiveReviews = new Set(['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED']);
 const positiveId = (value) => Number.isSafeInteger(value) && value > 0;

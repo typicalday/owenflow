@@ -1,11 +1,12 @@
 # Working on Owenflow
 
-A human owns the application graph, artifact definitions, and acceptance examples. A step task delegates one existing implementation. Read its approved contract and examples before editing. Implement only its promised transformation. Ask the owner to change the contract if the requested behavior cannot be expressed within it.
+The workflow owner defines the graph, artifact roles, schemas, and acceptance cases. The runtime invokes each registered step as its inputs become available. Step work starts with the assigned module's contract and unit examples.
 
-- Keep the graph, artifact IDs and schemas, task scope, fixtures, validation policy, lockfile, and CI outside the step agent's edit scope.
-- Keep I/O at an authorized adapter. The first step profile accepts validated JSON and performs a pure transformation. State belonging to one invocation lives in that invocation.
-- Preserve schema validation on ingress and on publication of step outputs. Return the declared outputs. Let the runtime own scheduling and trace events.
-- Verify a step change through its public entry point with both an accepted input and a refusal. Use the trusted task scope checker in addition to the project gate.
-- Framework or policy changes require a separate platform task. Show a legal case that passes and an illegal case that fails for each new restriction. Observe the real consequence when a rule involves a runtime boundary.
+- Modify only the implementation paths authorized for the task. Changes to a graph, contract, fixture, test, ownership inventory, toolchain, or CI policy belong to their owners.
+- A handler reads validated input artifacts and returns its declared outputs. Keep business logic and constants inside the owning step. Share a computed result by publishing an artifact. Compose reusable steps at their public entry points in a workflow.
+- Keep external I/O in the adapter under the pure handler profile. The adapter decodes the transport and supplies validated inputs. It cannot decide eligibility, select a rate, or duplicate a workflow decision.
+- Give a step unit test explicit artifact fixtures. Run the real graph to verify workflow behavior. The entire graph can determine success, including independent branches.
+- Run the default selective check for normal edits. Run the full check explicitly for exhaustive verification. Keep ownership and lint checks active in both modes. A failing boundary check fails the task.
+- For a policy change, demonstrate an accepted example and a rejected counterexample. For a runtime boundary, exercise the actual behavior. Deferred tests have no new result for this change.
 
-The product owner uses Sol for implementation and independent verification. Release and permission changes must identify their scope and evidence. Keep private credentials, tenant payloads, and local operational records outside this public repository.
+Use Sol for implementation and independent verification. Preserve protected review, packaging and permission controls. Keep credentials, tenant payloads and local operational records outside this repository.

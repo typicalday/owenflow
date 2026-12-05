@@ -4,7 +4,7 @@ Owenflow and Owenloop compose workflows through named artifacts. The owner binds
 each step's input ports to artifact declarations. The consumer declares the
 artifact it needs and the graph supplies its producer. A declaration name
 identifies a role in the graph. A run-local occurrence identifies the particular
-value available for that role during one invocation. [Owenflow graph compilation](https://github.com/typicalday/owenflow/blob/6ffe9e1cd9530c5cdedee9c92e5c5853429a828d/src/core/workflow.ts#L69-L151) · [Owenloop `buildGraph`](https://github.com/typicalday/owenloop/blob/4e0aca71ce59541b91fab7723ccb36da170f5c8a/src/model.ts#L1761-L1825)
+value available for that role during one invocation. [Owenflow graph compilation](../src/core/workflow.ts) · [Owenloop `buildGraph`](https://github.com/typicalday/owenloop/blob/4e0aca71ce59541b91fab7723ccb36da170f5c8a/src/model.ts#L1761-L1825)
 
 ## A request graph
 
@@ -32,7 +32,7 @@ the run, signals running handlers to cancel and skips unstarted steps. Values
 are immutable JSON snapshots and each committed occurrence has version 1.
 The run owns its state in memory. It waits for every scheduled step to complete
 before returning outputs, including steps that do not produce an exported
-artifact. [Owenflow `runWorkflow`](https://github.com/typicalday/owenflow/blob/6ffe9e1cd9530c5cdedee9c92e5c5853429a828d/src/core/workflow.ts#L221-L361)
+artifact. [Owenflow `runWorkflow`](../src/core/workflow.ts)
 
 **Owenloop** keeps artifact state and version history in SQLite. Its ordinary
 `inputsGreen` firing rule requires green inputs and an output debt. Providing
@@ -46,7 +46,7 @@ Leases and input fingerprints support resumed work and stale-commit checks.
 Owenflow's current HTTP adapter awaits the in-request workflow. Continuing work
 after a response or on a remote worker would require a defined response
 boundary, durable handoff and rules for resuming or retrying work. Those
-behaviors are future design work. [Owenflow HTTP adapter](https://github.com/typicalday/owenflow/blob/6ffe9e1cd9530c5cdedee9c92e5c5853429a828d/examples/normalize-message/http.ts#L7-L24)
+behaviors are future design work. [Owenflow HTTP adapter](../examples/normalize-message/http.ts)
 
 ## Public API
 
@@ -62,11 +62,13 @@ behaviors are future design work. [Owenflow HTTP adapter](https://github.com/typ
   for describing the claims a suite checks.
 
 Create an `ArtifactDefinition` for each role and a `StepDefinition` for each
-handler as in [create-order](../examples/create-order/workflow.ts). Declaration
-instances and their schema or port containers are frozen. Applications can
-use named subclasses for roles such as an original and a revised quote,
-setting each role name or step options through the base constructor. Plain
-declarations and the `defineArtifact` and `defineStep` factories also work.
+handler as in [create-order](../examples/create-order/workflows/order/workflow.ts). The checked application format keeps
+artifact declarations in owner-controlled files. A workflow constructs each
+`StepDefinition` with the registered contract and its matching handler.
+The engine compiles port names, artifact roles and their schemas before work
+begins. Consumers of a reusable step import the same canonical declarations
+when composing a second workflow. Two differently named roles with the same
+payload shape remain distinct.
 
 ## Trace and cancellation
 
@@ -124,39 +126,16 @@ files locally and runs separately from routine CI.
 In the request example, the permission step's input trace carries the same
 `actor.verified` occurrence ID as the verifier's committed output. The trace
 records producer and port, input availability, status and timing without payload or
-exception details. [Trace event schema](https://github.com/typicalday/owenflow/blob/6ffe9e1cd9530c5cdedee9c92e5c5853429a828d/src/core/trace.ts#L1-L30)
+exception details. [Trace event schema](../src/core/trace.ts)
 
-Verification planning is a separate decision. Suites can claim coverage of a
-step, input binding, artifact contract, artifact instance, or integration.
-Integration claims can follow upstream dependencies. A classifier can
-distinguish a new artifact instance from a contract change, and the planner
-detects schema changes between graphs. It falls back to the full registered
-suite when the baseline or change classification is missing, the graph or
-suite declarations change, or a changed implementation or contract lacks
-coverage. The planner returns a selection with reasons for an external runner.
-Past results require their own evidence for reuse. [Verification planner](https://github.com/typicalday/owenflow/blob/6ffe9e1cd9530c5cdedee9c92e5c5853429a828d/src/verification/index.ts#L110-L288)
+The default repository check selects suites by changed files and their registered
+owners. An implementation change selects the owner's unit tests and whole-workflow
+acceptance for every registered graph that includes the step. A side branch can
+refuse or delay the run even when its output never reaches the exported artifact.
+A whole-workflow suite declares `{ kind: 'workflow' }`. Existing
+`integration` subjects also cover the whole graph for contract and implementation
+changes. The planner also accepts direct step, binding, contract, and instance
+claims. Unknown dependencies or incompatible inventories require broader coverage.
+Deferred suites receive no new verdict. [Verification planner](../src/verification/index.ts)
 
-One low-context trial used a fresh Sol agent with the normalizer's handler type,
-behavior and three examples. It produced this replacement body without reading
-the repository.
-
-```ts
-const words = inputs.request.message.match(/\S+/g) ?? [];
-return { result: { message: words.join(' '), words: words.length } };
-```
-
-To reproduce the check, use a disposable checkout of the [trial base](https://github.com/typicalday/owenflow/tree/d6722ea732efc025cafd813121be7fa4fe720df1),
-install with `npm ci --ignore-scripts`, and replace only the handler body in
-`examples/normalize-message/steps/normalize.ts`. Run the trusted scope and
-project checks.
-
-```sh
-node .dev/check-step-scope.mjs d6722ea732efc025cafd813121be7fa4fe720df1 examples/normalize-message/steps/normalize.ts
-.dev/checks.sh
-```
-
-The replacement passed both checks. Changing the protected contract's
-`minimum` from 1 to 0 failed the scope check. Adding a `fetch` call to the
-handler failed the static boundary check before execution. This trial tested one
-delegation task under trusted review. Handlers run as trusted code in the host
-process.
+To inspect a complete small example, open the [normalize-message contract](../examples/normalize-message/steps/normalize-message/contract.ts) and [isolated unit suite](../examples/normalize-message/steps/normalize-message/run.test.ts). The authorized implementation is [run.ts](../examples/normalize-message/steps/normalize-message/run.ts). Its inputs are sufficient to implement it. The [application inventory](../examples/normalize-message/.owenflow-policy.json) ties the implementation to that suite and the real HTTP/CLI acceptance suite. Run the [verification commands](./trusted-pr-scope.md#verify-an-application) from an application checkout with an approved baseline.

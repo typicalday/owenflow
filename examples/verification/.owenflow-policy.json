@@ -1,0 +1,22 @@
+{
+  "steps": [
+    { "path": "steps/resize/run.ts", "contract": "steps/resize/contract.ts" },
+    { "path": "steps/describe-preview/run.ts", "contract": "steps/describe-preview/contract.ts" },
+    { "path": "steps/issue-receipt/run.ts", "contract": "steps/issue-receipt/contract.ts" }
+  ],
+  "isolation": {
+    "steps": [
+      { "path": "steps/resize/run.ts", "unit": ["steps/resize/run.test.ts"] },
+      { "path": "steps/describe-preview/run.ts", "unit": ["steps/describe-preview/run.test.ts"] },
+      { "path": "steps/issue-receipt/run.ts", "unit": ["steps/issue-receipt/run.test.ts"] }
+    ],
+    "workflows": [{
+      "path": "workflow.ts",
+      "steps": ["steps/resize/run.ts", "steps/describe-preview/run.ts", "steps/issue-receipt/run.ts"],
+      "acceptance": ["image.test.ts"]
+    }],
+    "declarations": ["artifacts.ts", "steps/resize/contract.ts", "steps/describe-preview/contract.ts", "steps/issue-receipt/contract.ts"],
+    "adapters": [],
+    "verification": ["checks.ts", "run.ts"]
+  }
+}

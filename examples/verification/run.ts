@@ -1,39 +1,22 @@
-import assert from 'node:assert/strict';
-import { test } from 'node:test';
-import { describeWorkflow, runWorkflow } from '../../src/core/index.ts';
-import { checks, portraitUpload, verificationWalkthrough } from './checks.ts';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+import { planResizeChange, suites } from './checks.ts';
 
-const { previous, current, rotated, contractChange, implementationChange } = verificationWalkthrough();
-const byId = new Map(checks.map((check) => [check.id, check]));
+const { values } = parseArgs({ options: { plan: { type: 'boolean' } } });
+const { mode, selected, deferred } = planResizeChange();
 
-console.log(`Resize contract revision: ${contractChange.mode}`);
-for (const { id, reasons } of contractChange.selected) {
+console.log(`Verification mode: ${mode}`);
+const files = selected.map(({ id, reasons }) => {
+  const suite = suites.find((entry) => entry.id === id);
+  if (!suite) throw new Error(`Unknown image suite ${id}`);
   console.log(`Run ${id} — ${reasons.join('; ')}`);
-}
-for (const id of contractChange.deferred) {
-  console.log(`Defer ${id} — its declared claim is outside the changed resize contract`);
-}
-
-test('only checks affected by the changed dimension contract are selected', async (t) => {
-  assert.deepEqual(contractChange.selected.map(({ id }) => id), ['resize-orientation', 'preview-binding']);
-  assert.deepEqual(contractChange.deferred, ['upload-receipt']);
-  const oldRun = await runWorkflow(previous, { inputs: portraitUpload });
-  assert.deepEqual(oldRun.outputs.resizePlan, { width: 320, height: 640, orientation: 'portrait' });
-
-  for (const { id } of contractChange.selected) {
-    const check = byId.get(id);
-    assert.ok(check);
-    await t.test(id, () => check.run(current));
-  }
+  return fileURLToPath(new URL(suite.file, import.meta.url));
 });
+for (const id of deferred) console.log(`Defer ${id}`);
 
-test('the semantic resize check catches a schema-valid rotation', async () => {
-  assert.deepEqual(describeWorkflow(rotated), describeWorkflow(current));
-  assert.equal(implementationChange.mode, 'selective');
-  assert.ok(implementationChange.selected.some(({ id }) => id === 'resize-orientation'));
-  const { outputs } = await runWorkflow(rotated, { inputs: portraitUpload });
-  assert.deepEqual(outputs.resizePlan, { width: 320, height: 160, orientation: 'landscape' });
-  const orientationCheck = byId.get('resize-orientation');
-  assert.ok(orientationCheck);
-  await assert.rejects(orientationCheck.run(rotated), /preserve portrait orientation and aspect ratio/);
-});
+if (!values.plan) {
+  execFileSync(process.execPath, [
+    '--disable-warning=ExperimentalWarning', '--experimental-strip-types', '--test', ...files,
+  ], { stdio: 'inherit' });
+}

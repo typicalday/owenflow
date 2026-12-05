@@ -187,7 +187,9 @@ test('rejects duplicate suite IDs and unrecognized declared evidence subjects', 
   }
 });
 
-test('an unexported side branch can fail the receipt workflow and selects its acceptance suite', async () => {
+test('an unexported side branch can fail the receipt workflow and selects its acceptance suite', { timeout: 3000 }, async () => {
+  let recordReceipt!: () => void;
+  const receiptPublished = new Promise<void>((resolve) => { recordReceipt = resolve; });
   const graph = compileWorkflow({
     inputs: { input },
     steps: [
@@ -197,7 +199,10 @@ test('an unexported side branch can fail the receipt workflow and selects its ac
       }),
       defineStep({
         id: 'review', inputs: { input }, outputs: { unrelated },
-        run: () => { throw new Error('review unavailable'); },
+        run: async () => {
+          await receiptPublished;
+          throw new Error('review unavailable');
+        },
       }),
     ],
     outputs: { result },
@@ -214,5 +219,10 @@ test('an unexported side branch can fail the receipt workflow and selects its ac
   });
   assert.deepEqual(plan.selected.map(({ id }) => id), ['review-unit', 'order-acceptance', 'existing-order-acceptance']);
   assert.deepEqual(plan.deferred, ['receipt-unit']);
-  await assert.rejects(runWorkflow(graph, { inputs: { input: 42 } }), /step review failed/i);
+  await assert.rejects(runWorkflow(graph, {
+    inputs: { input: 42 },
+    onTrace(event) {
+      if (event.stepId === 'receipt' && event.status === 'succeeded') recordReceipt();
+    },
+  }), /step review failed/i);
 });

@@ -1,6 +1,6 @@
 import { runWorkflow } from '@typicalday/owenflow';
 import type { TraceEvent } from '@typicalday/owenflow';
-import { orderWorkflow } from './workflow.ts';
+import { orderWorkflow } from './workflows/order/workflow.ts';
 
 const sampleOffer = { unitPriceCents: 450 };
 const sampleStock = {

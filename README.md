@@ -1,35 +1,10 @@
 # Owenflow
 
-Owenflow is a TypeScript framework for building backend workflows from named
-steps and typed JSON artifacts. You define what each step reads and produces.
-Owenflow validates the graph and its data, starts steps when their inputs are
-ready, and records how artifacts move through each run.
+Owenflow builds in-process TypeScript workflows from isolated steps. A workflow imports the steps it needs. Each step declares its input and output artifacts. The engine starts a step when its inputs are ready, validates what it publishes, and records which other steps received that value.
 
-## Start with create-order
+## Follow an order
 
-The **create-order** example runs one order workflow through a Hono route and a
-CLI. It uses Owenflow's public package exports and a sample catalog.
-
-```mermaid
-flowchart LR
-  readOrder -->|items| priceOrder
-  readOrder -->|items| allocateStock
-  readOrder -->|shipping| quoteDelivery
-  readOrder -->|purchase limit| decideOrder
-  allocateStock -->|allocation| quoteDelivery
-  allocateStock -->|allocation| decideOrder
-  priceOrder -->|merchandise| totalOrder
-  quoteDelivery -->|delivery| totalOrder
-  totalOrder -->|total| decideOrder
-```
-
-`readOrder` gives pricing, shipping, and the final decision the pieces of the
-request they need. Pricing and stock allocation then start independently.
-Delivery uses the allocation and shipping preferences. `totalOrder` combines
-merchandise and delivery costs, and `decideOrder` uses the total, allocation,
-and purchase limit. Steps consume named artifacts without calling each other.
-
-Run a two-notebook order from this checkout with Node.js 22.13 or later.
+Two notebooks cost 900 cents. Standard delivery costs 200 cents. With a purchase limit of 1,100 cents, the order is accepted. Choosing express delivery with the same limit produces a business refusal. HTTP and CLI both call the same operation.
 
 ```sh
 npm ci --ignore-scripts
@@ -40,53 +15,46 @@ node --experimental-strip-types examples/create-order/cli.ts '{
 }'
 ```
 
-The receipt includes the `central` warehouse and a total of 1,100 cents.
-Change `service` to `express` with the same budget to get a `price-limit` refusal.
+The delivery domain owns the base-rate calculation. The order workflow registers that step once. The quote and budget-review steps consume the same published rate. A second workflow uses the same delivery steps to check a quote without creating an order. Each workflow names its producers. Adding a step to the domain directory has no effect on an existing graph.
 
-Open `workflow.ts` to see the composition, then follow any step's direct
-imports to its module. For example, the delivery module keeps its contract,
-handler, and unit tests together. The app guide shows the same order over
-HTTP and explains how to verify a delegated step change.
-[Workflow](examples/create-order/workflow.ts) · [Create-order guide](examples/create-order/README.md)
+```mermaid
+flowchart LR
+    read[Read order] -->|items| price[Price merchandise]
+    read -->|items| allocate[Allocate stock]
+    read -->|shipping| rate[Calculate base rate]
+    rate -->|base rate| quote[Quote delivery]
+    read -->|shipping| quote
+    rate -->|base rate| review[Review delivery budget]
+    read -->|purchase limit| review
+    allocate -->|allocation| quote
+    price -->|merchandise| total[Total order]
+    quote -->|delivery| total
+    total -->|total| decide[Decide order]
+    allocate -->|allocation| decide
+    read -->|purchase limit| decide
+```
 
-## Smaller examples
+Compare the [order graph](examples/create-order/workflows/order/workflow.ts) with the [delivery-check graph](examples/create-order/workflows/delivery-check/workflow.ts) to see the same domain step in two compositions. See the [order application](examples/create-order/README.md) for the complete bindings, sample receipt, and Hono route. Use Node.js 22.13 or later.
 
-- **Normalize a message.** Run the one-step CLI from this checkout. It returns
-  `{"message":"Hello Owenflow","words":2}`. The [normalization workflow](examples/normalize-message/workflow.ts)
-  also serves the [Hono adapter](examples/normalize-message/http.ts).
+## Change one decision
 
-  ```sh
-  npm ci --ignore-scripts
-  npm run example -- '{"message":"  Hello    Owenflow  "}'
-  ```
+A step has a protected contract, a private implementation, and unit tests that supply input artifacts. Business logic and constants stay with that step. If several steps need a result, their workflows register the producer and bind its artifact. Workflow code assembles steps. Handler code cannot import another handler or a parent workflow's logic.
 
-- **Select verification checks.** Run the [image dimension walkthrough](examples/verification/run.ts)
-  after installing the checkout dependencies. Reducing the maximum edge
-  selects the resize and preview checks and defers the unrelated upload receipt
-  check. A deliberately rotated result passes schema validation and fails the
-  orientation check.
+Verification starts with the files that changed. A base-rate edit selects the producer's unit tests and acceptance tests for both workflows that register it. The stock-allocation unit suite can stay deferred. Changing a side branch still selects whole-workflow acceptance because an error in that branch can fail the request. Both selective and full runs enforce the source boundaries.
 
-  ```sh
-  node --experimental-strip-types examples/verification/run.ts
-  ```
+```sh
+npm test
+npm run lint:isolation
+npm run check:full
+```
 
-## Reference
+In an application using the installed package, run `owenflow-check` from its root. Pass `--plan` to see which suites the diff selects, or `--full` to run every enrolled suite. [Application verification guide](docs/trusted-pr-scope.md#verify-an-application)
 
-- [Execution model and public API](docs/execution-model.md) covers artifact
-  declarations, graph compilation, validated JSON, live traces, cancellation,
-  and verification planning.
-- [Delegate a step](docs/trusted-pr-scope.md#check-a-delegated-step-in-your-application)
-  covers the optional `owenflow-policy` command and the owner-approved task
-  boundary.
-- [Contributing](CONTRIBUTING.md) explains the contributor agreements.
-  [Apache License 2.0](LICENSE) covers redistribution.
-- [Release artifacts](docs/release-artifact.md) covers the verified tarball and
-  the authorized npm release procedure.
+## Examples and references
 
-## Verify the checkout
-
-Use Node.js 22.13 or later. Run `npm run check` for type, boundary, runtime, and
-build checks, and `npm run check:package` to exercise the installed tarball in
-separate applications. `npm run bench:request` measures in-process request
-latency against a direct Hono handler, checks response equality, and reports
-p50 and p95 in microseconds. It excludes network and startup time.
+- [Create order](examples/create-order/README.md) shows domain ownership, fork and join, two transports, and reuse across workflows.
+- [Normalize a message](examples/normalize-message) is the smallest HTTP and CLI application. Run `npm run example -- '{"message":"  Hello    Owenflow  "}'` to get a message and word count.
+- [Image verification](examples/verification) shows how a shape-valid result can fail the step's behavioral tests and how a private change selects suites.
+- [Engineering charter](docs/charter.md) explains ownership and enforcement. [Execution model](docs/execution-model.md) describes graph admission, validation, cancellation and traces.
+- [Application and delegated-step checks](docs/trusted-pr-scope.md) explains the protected tooling boundary. [Release verification](docs/release-artifact.md) covers the packed artifact.
+- [Contributing](CONTRIBUTING.md) · [Apache License 2.0](LICENSE)
