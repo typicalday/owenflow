@@ -1,0 +1,123 @@
+name: Publish npm release candidate
+
+on:
+  workflow_dispatch:
+    inputs:
+      checks_run:
+        description: Successful full main Checks run ID
+        type: string
+        required: true
+      checks_attempt:
+        description: Checks run attempt that produced the artifact
+        type: string
+        required: true
+      version:
+        description: Approved npm version (X.Y.Z-rc.N)
+        type: string
+        required: true
+      sha256:
+        description: Approved SHA-256 of the tested npm tarball
+        type: string
+        required: true
+      publish:
+        description: Publish the verified tarball to npm
+        type: boolean
+        default: false
+
+permissions: {}
+
+defaults:
+  run:
+    shell: bash
+
+concurrency:
+  group: npm-publish-next
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    if: github.repository == 'typicalday/owenflow' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      filename: ${{ steps.verify.outputs.filename }}
+      sha256: ${{ steps.verify.outputs.sha256 }}
+      version: ${{ steps.verify.outputs.version }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+      - name: Verify Checks evidence and tarball
+        id: verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHECKS_RUN: ${{ inputs.checks_run }}
+          CHECKS_ATTEMPT: ${{ inputs.checks_attempt }}
+          VERSION: ${{ inputs.version }}
+          APPROVED_SHA256: ${{ inputs.sha256 }}
+        run: python3 .github/scripts/verify-npm-candidate.py
+      - name: Transfer the verified tarball to the publisher
+        if: inputs.publish
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: verified-npm-tarball-${{ github.run_attempt }}
+          path: verified/*.tgz
+          if-no-files-found: error
+          compression-level: 0
+
+  publish:
+    if: inputs.publish && github.repository == 'typicalday/owenflow' && github.ref == 'refs/heads/main'
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: npm-next
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: '24'
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - name: Install the pinned npm CLI
+        run: npm install --global --ignore-scripts --registry https://registry.npmjs.org npm@11.15.0
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: verified-npm-tarball-${{ github.run_attempt }}
+          path: verified
+      - name: Publish the verified tarball to next
+        working-directory: verified
+        env:
+          FILENAME: ${{ needs.verify.outputs.filename }}
+          SHA256: ${{ needs.verify.outputs.sha256 }}
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          test "$(npm --version)" = '11.15.0'
+          printf '%s  %s\n' "$SHA256" "$FILENAME" | sha256sum --check --strict
+          integrity="sha512-$(openssl dgst -sha512 -binary "$FILENAME" | openssl base64 -A)"
+          registry=https://registry.npmjs.org
+          url="$registry/@typicalday%2fowenflow"
+          status=$(curl --silent --show-error --retry 3 --output "$RUNNER_TEMP/npm-before.json" \
+            --write-out '%{http_code}' "$url")
+          case "$status" in
+            200) latest=$(jq -r '."dist-tags".latest // ""' "$RUNNER_TEMP/npm-before.json") ;;
+            404) latest='' ;;
+            *) echo "::error::Registry preflight returned HTTP $status"; exit 1 ;;
+          esac
+          npm publish "./$FILENAME" --registry "$registry" --access public --tag next --ignore-scripts
+          for delay in 0 2 4 8 16; do
+            sleep "$delay"
+            if curl --fail --silent --show-error "$url" | jq -e \
+                --arg version "$VERSION" --arg integrity "$integrity" --arg latest "$latest" \
+                '(.versions[$version].dist.integrity == $integrity)
+                 and (."dist-tags".next == $version) and ((."dist-tags".latest // "") == $latest)' >/dev/null; then
+              printf 'Registry verified for @typicalday/owenflow@%s on next.\n' "$VERSION" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          done
+          echo "::error::Publish returned success, but the registry receipt or dist-tags did not match"
+          exit 1
