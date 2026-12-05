@@ -37,8 +37,9 @@ The receipt includes the `central` warehouse and a total of 1,100 cents.
 Change `service` to `express` with the same budget to get a `price-limit` refusal.
 
 Open `workflow.ts` to see the composition, then follow any step's direct
-imports to its contract and handler. The app guide shows the same order over
-HTTP and explains how to run it from an installed package.
+imports to its module. For example, the delivery module keeps its contract,
+handler, and unit tests together. The app guide shows the same order over
+HTTP and explains how to verify a delegated step change.
 [Workflow](examples/create-order/workflow.ts) · [Create-order guide](examples/create-order/README.md)
 
 ## Smaller examples
