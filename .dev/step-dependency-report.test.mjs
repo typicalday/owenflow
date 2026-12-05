@@ -162,6 +162,34 @@ test('reports confirmed dependency changes alongside unsupported dynamic loads',
   }
 });
 
+test('reports a moved transitive installation alongside an unsupported dynamic load', (t) => {
+  const { root, source, write, commit } = fixture(t);
+  source(helper, "import { format } from 'formatter';\nexport const load = (name) => import(name);\n");
+  const hoisted = lock('1.0.0');
+  delete hoisted.packages['node_modules/formatter/node_modules/decimal'];
+  hoisted.packages['node_modules/decimal'] = frozen('decimal', '1.0.0');
+  write('package-lock.json', hoisted);
+  const baseline = commit();
+  write('package-lock.json', lock('1.1.0'));
+
+  const result = buildStepDependencyReport(root, { baseline, changed: ['package-lock.json'] });
+  assert.deepEqual(result.affectedSteps.map(({ path }) => path), [step]);
+  const [entry] = result.affectedSteps;
+  assert.deepEqual(entry.before.map((chain) => chain.at(-1)), [
+    'decimal@1.0.0 (node_modules/decimal)',
+    'formatter@1.0.0 (node_modules/formatter)',
+  ]);
+  assert.deepEqual(entry.after.map((chain) => chain.at(-1)), [
+    'formatter@1.0.0 (node_modules/formatter)',
+    'decimal@1.1.0 (node_modules/formatter/node_modules/decimal)',
+  ]);
+  for (const label of ['Baseline', 'Current']) {
+    assert.ok(result.limitations.includes(
+      `${label}: ${step} -> ${helper}: Unsupported dynamic load, import alias, or runtime re-export`,
+    ));
+  }
+});
+
 test('warns about unchanged build resolution config when only a lockfile changes', (t) => {
   const app = 'examples/rates';
   const { root, source, write, commit } = fixture(t, app);

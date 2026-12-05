@@ -237,7 +237,7 @@ function traceStep(snapshot, step, privateFiles, limitation) {
   const { read } = snapshot;
   const instances = new Map();
   const unknownFiles = new Set();
-  const unknownImports = new Set();
+  const importCoverage = new Map();
   const seen = new Set();
   function visit(file, chain) {
     if (seen.has(file)) return;
@@ -250,6 +250,7 @@ function traceStep(snapshot, step, privateFiles, limitation) {
         unknownFiles.add(file);
         report(message);
       })) {
+        const importKey = JSON.stringify([file, specifier]);
         try {
           if (specifier.startsWith('./') || specifier.startsWith('../')) {
             const imported = posix.join(posix.dirname(file), specifier);
@@ -281,13 +282,14 @@ function traceStep(snapshot, step, privateFiles, limitation) {
             instances.set(key, {
               identity: npmInstanceFingerprint(dependency),
               chain: [...chain, ...packages],
-              files: chain, specifier, file, dependency,
+              files: chain, specifier, importKey, dependency,
             });
           }
+          importCoverage.set(importKey, 'known');
           report(`External runtime import ${specifier} is outside the step isolation policy`);
         } catch (error) {
           if (specifier.startsWith('./') || specifier.startsWith('../')) unknownFiles.add(file);
-          else unknownImports.add(JSON.stringify([file, specifier]));
+          else importCoverage.set(importKey, 'unknown');
           report(error.message);
         }
       }
@@ -297,7 +299,7 @@ function traceStep(snapshot, step, privateFiles, limitation) {
     }
   }
   visit(step, [step]);
-  return { instances, unknownFiles, unknownImports };
+  return { instances, unknownFiles, importCoverage };
 }
 
 function snapshotTraces(snapshot, manifests, limitation) {
@@ -326,8 +328,10 @@ function differs(before, after) {
 function uncertain(snapshot, step, trace) {
   if ([...snapshot.unknown].some((app) => app === '.' || step.startsWith(`${app}/`))) return true;
   const data = snapshot.steps.get(step);
-  return data && (trace.files.some((file) => data.unknownFiles.has(file)) ||
-    data.unknownImports.has(JSON.stringify([trace.file, trace.specifier])));
+  if (!data) return false;
+  const coverage = data.importCoverage.get(trace.importKey);
+  if (coverage !== undefined) return coverage === 'unknown';
+  return trace.files.some((file) => data.unknownFiles.has(file));
 }
 
 export function buildStepDependencyReport(root, { baseline, changed, examples = false }) {
