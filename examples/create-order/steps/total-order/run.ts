@@ -1,4 +1,4 @@
-import type { TotalOrder } from '../contracts/total-order.ts';
+import type { TotalOrder } from './contract.ts';
 
 export const totalOrder: TotalOrder = ({ inputs }) => ({
   total: inputs.delivery.quoted

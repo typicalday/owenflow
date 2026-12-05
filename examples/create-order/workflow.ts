@@ -1,15 +1,15 @@
 import { compileWorkflow, StepDefinition } from '@typicalday/owenflow';
 import { offer, receipt, request, stock } from './artifacts.ts';
-import { priceOrderContract } from './contracts/price-order.ts';
-import { priceOrder } from './steps/price-order.ts';
-import { allocateStockContract } from './contracts/allocate-stock.ts';
-import { allocateStock } from './steps/allocate-stock.ts';
-import { quoteDeliveryContract } from './contracts/quote-delivery.ts';
-import { quoteDelivery } from './steps/quote-delivery.ts';
-import { totalOrderContract } from './contracts/total-order.ts';
-import { totalOrder } from './steps/total-order.ts';
-import { decideOrderContract } from './contracts/decide-order.ts';
-import { decideOrder } from './steps/decide-order.ts';
+import { priceOrderContract } from './steps/price-order/contract.ts';
+import { priceOrder } from './steps/price-order/run.ts';
+import { allocateStockContract } from './steps/allocate-stock/contract.ts';
+import { allocateStock } from './steps/allocate-stock/run.ts';
+import { quoteDeliveryContract } from './steps/quote-delivery/contract.ts';
+import { quoteDelivery } from './steps/quote-delivery/run.ts';
+import { totalOrderContract } from './steps/total-order/contract.ts';
+import { totalOrder } from './steps/total-order/run.ts';
+import { decideOrderContract } from './steps/decide-order/contract.ts';
+import { decideOrder } from './steps/decide-order/run.ts';
 
 export const orderWorkflow = compileWorkflow({
   inputs: { request, offer, stock },

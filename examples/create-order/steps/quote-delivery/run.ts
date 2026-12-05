@@ -1,4 +1,4 @@
-import type { QuoteDelivery } from '../contracts/quote-delivery.ts';
+import type { QuoteDelivery } from './contract.ts';
 
 export const quoteDelivery: QuoteDelivery = ({ inputs }) => {
   const { allocation, request } = inputs;

@@ -1,4 +1,4 @@
-import type { DecideOrder } from '../contracts/decide-order.ts';
+import type { DecideOrder } from './contract.ts';
 
 export const decideOrder: DecideOrder = ({ inputs }) => {
   if (!inputs.allocation.allocated) return { receipt: { accepted: false, reason: 'item-unavailable' } };

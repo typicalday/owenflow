@@ -1,4 +1,4 @@
-import type { AllocateStock } from '../contracts/allocate-stock.ts';
+import type { AllocateStock } from './contract.ts';
 
 export const allocateStock: AllocateStock = ({ inputs }) => {
   if (inputs.request.sku !== inputs.stock.sku) return { allocation: { allocated: false } };
