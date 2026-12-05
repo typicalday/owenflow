@@ -24,3 +24,25 @@ A base or head change during evaluation, an incomplete GitHub file inventory, or
 Run the local decision fixtures with `node --test .dev/pr-scope.test.mjs`. The [local checkout guard](../.dev/check-step-scope.mjs) remains available to scope a developer or agent before opening a PR.
 
 GitHub documents event behavior, check eligibility, and the organization or enterprise required-workflow rule. [Pull request target security](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target) · [Required status check behavior](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks) · [Ruleset workflows](https://docs.github.com/en/enterprise-cloud@latest/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/troubleshooting-rules#troubleshooting-ruleset-workflows)
+
+## Check a delegated step in your application
+
+The package includes the optional `owenflow-policy` command. Install the pinned package and TypeScript `5.9.3` in a separate trusted tooling directory as development dependencies. The runtime and its dependency graph do not load TypeScript.
+
+At the root of the approved app commit, add `.owenflow-policy.json`. List each delegable implementation and its owner-controlled contract by repository-relative `.ts` path.
+
+```json
+{
+  "steps": [{ "path": "steps/normalize.ts", "contract": "contracts.ts" }]
+}
+```
+
+The file-scope guard reads that inventory from the approved commit. Supply the full base SHA and the one exact path authorized for the task. Run the installed command from the trusted tools directory against a separate candidate checkout.
+
+```sh
+./node_modules/.bin/owenflow-policy "$candidate_checkout" "$approved_base_sha" steps/normalize.ts
+```
+
+The command compares committed, staged, unstaged, and untracked changes. It excludes untracked files in the checkout's root `node_modules/` and `dist/`. The handler may use named type-only imports from its declared contract and `@typicalday/owenflow/step-api`. Keep the graph, schema, fixtures, adapters, and policy inventory outside the delegated file. Run your app's trusted typecheck and acceptance tests separately. Use a reviewer-controlled checkout, Git setup, and tool installation, with the base and exact task path selected independently of the candidate. The command is a static check. Runtime isolation and hosted merge enforcement require their own controls.
+
+Business fields such as `reason` may be defined in an output object or read from an explicit input path such as `inputs.request.reason`. Keep those reads rooted in the handler's validated inputs. A step uses `signal.aborted` for cancellation and does not read `signal.reason`.

@@ -32,3 +32,16 @@ published=$(npm view @typicalday/owenflow@0.1.0-rc.3 dist.integrity --registry h
 next=$(npm view @typicalday/owenflow@next version --registry https://registry.npmjs.org)
 test "$published" = "$expected" && test "$next" = '0.1.0-rc.3'
 ```
+
+## Release candidate notes
+
+### 0.1.0-rc.3
+
+The candidate is configured for public npm distribution on the `next` channel.
+
+### 0.1.0-rc.2
+
+- Added `owenflow-policy` for checking one delegated step in a separate application against its owner-approved Git baseline.
+- Added a three-step order example that joins independent quote and stock results and exposes the same operation through Hono and a CLI.
+- Corrected empty and duplicate `enum` handling and added a pinned audit of the supported JSON Schema profile.
+- Added an optional per-run live trace observer and kept private host error causes out of sibling step signals. The observer delivers events in process and has no hosted console exporter.
