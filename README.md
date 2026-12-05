@@ -10,17 +10,24 @@ ready, and records how artifacts move through each run.
 The **create-order** example runs one order workflow through a Hono route and a
 CLI. It uses Owenflow's public package exports and a sample catalog.
 
-```text
-priceOrder ─────────────────────┐
-                                ├─ totalOrder ──┐
-allocateStock ┬─ quoteDelivery ─┘               ├─ decideOrder
-              └─────────────────────────────────┘
+```mermaid
+flowchart LR
+  readOrder -->|items| priceOrder
+  readOrder -->|items| allocateStock
+  readOrder -->|shipping| quoteDelivery
+  readOrder -->|purchase limit| decideOrder
+  allocateStock -->|allocation| quoteDelivery
+  allocateStock -->|allocation| decideOrder
+  priceOrder -->|merchandise| totalOrder
+  quoteDelivery -->|delivery| totalOrder
+  totalOrder -->|total| decideOrder
 ```
 
-Pricing and stock allocation start independently. Delivery quoting uses the
-allocation. `totalOrder` combines the price and delivery quotes, then
-`decideOrder` uses the total and allocation to accept or refuse the order.
-Steps consume named artifacts without calling each other.
+`readOrder` gives pricing, shipping, and the final decision the pieces of the
+request they need. Pricing and stock allocation then start independently.
+Delivery uses the allocation and shipping preferences. `totalOrder` combines
+merchandise and delivery costs, and `decideOrder` uses the total, allocation,
+and purchase limit. Steps consume named artifacts without calling each other.
 
 Run a two-notebook order from this checkout with Node.js 22.13 or later.
 
