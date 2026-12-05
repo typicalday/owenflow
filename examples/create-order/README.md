@@ -1,20 +1,23 @@
 # Create an order through Hono or the CLI
 
-This example installs Owenflow's packed release candidate as an application
-dependency. Both adapters call `createOrder` on the same compiled graph.
+Both adapters call `createOrder`. The owner declares what enables each step in
+[the workflow](workflow.ts), and the runtime can start pricing and allocation
+as soon as the request and their respective fixture data are ready.
 
-```text
-order.request + catalog.offer ── quote-order ── order.quote ─┐
-order.request + catalog.offer ── check-stock ── order.stock ─┼─ create-receipt ── order.receipt
-order.request ────────────────────────────────────────────────┘
-```
+| Step | Reads | Produces |
+| --- | --- | --- |
+| Price order | Request and catalog offer | Merchandise price |
+| Allocate stock | Request and warehouse stock | Allocated warehouse or unavailable |
+| Quote delivery | Allocation and requested destination and service | Delivery quote or unavailable |
+| Total order | Merchandise price and delivery quote | Total quote or unavailable |
+| Decide order | Allocation, total quote, and buyer's budget | Accepted receipt or a typed refusal |
 
-The quote and stock handlers can start independently. The receipt handler
-declares the quote and stock artifacts in addition to the original request.
-The graph starts the receipt step after both producers publish their outputs.
-The host seeds a
-read-only sample offer of eight notebooks at 450 cents each. A receipt is an
-in-memory result. The example performs no writes, reservations, or payments.
+The sample offer prices one notebook SKU at 450 cents. Central has four units
+and west has eight. Allocation chooses the first warehouse with the whole
+quantity. Standard metro delivery from central costs 200 cents. Regional and
+express service add surcharges, west costs extra, and west cannot serve
+regional express requests. A receipt is an in-memory decision with the chosen
+warehouse and total. The example performs no writes, reservations, or payments.
 
 ## Run from a separate application
 
@@ -33,33 +36,39 @@ npm install ../typicalday-owenflow-0.1.0-rc.3.tgz hono@4.13.23
 npm install --save-dev typescript@5.9.3 @types/node@22.19.19
 ./node_modules/.bin/tsc --module NodeNext --target ES2023 --strict --types node \
   --rewriteRelativeImportExtensions --outDir dist cli.ts http.ts
-node dist/cli.js '{"orderId":"example-order","sku":"sample-notebook","quantity":2,"maxTotalCents":900}'
+node dist/cli.js '{"orderId":"example-order","sku":"sample-notebook","quantity":2,"destination":"metro","service":"standard","maxTotalCents":1100}'
 node --test order.test.mjs
 ```
 
-The CLI prints `{"accepted":true,"orderId":"example-order","totalCents":900}`.
-The test calls Hono in process, compares its response with the CLI and checks
-that the receipt consumes the same run-local quote and stock occurrences its
-producers committed. It also checks that two concurrent requests have separate
-results and lineage, and that the trace omits order IDs and SKU values.
+The CLI prints `{"accepted":true,"orderId":"example-order","warehouse":"central","totalCents":1100}`.
+The same input returns HTTP 201 through Hono. Keeping that budget and switching
+to express adds 300 cents and returns `price-limit`. Insufficient stock returns
+`item-unavailable`, an unsupported delivery returns `delivery-unavailable`, and
+an unknown service fails request validation. Business refusals return HTTP 409
+or CLI exit code 3. Invalid requests return HTTP 400 or CLI exit code 2.
 
-| Request | Expected result | HTTP | CLI exit |
-| --- | --- | --- | --- |
-| Two notebooks with a 900-cent limit | Accepted receipt for 900 cents | 201 | 0 |
-| Two notebooks with an 899-cent limit | `price-limit` | 409 | 3 |
-| Nine notebooks with a 5,000-cent limit | `item-unavailable` | 409 | 3 |
-| Quantity zero | Invalid request | 400 | 2 |
+In an application, pass `{ onTrace(event) { console.log(event.stepId, event.status); } }`
+as the second argument to `createOrder` to see step outcomes as they happen.
+The acceptance tests check that both adapters agree and that each consumer
+reads the same artifact occurrence its producer committed, across concurrent
+requests with separate lineage.
 
-## Delegate one handler
+## Where to make a change
 
-The owner controls `contract.ts`, `workflow.ts`, the sample offer and the
-acceptance test. A quote-only task edits `steps/quote-order.ts`. Its handler
-imports only the approved type and multiplies the requested quantity by the
-offer's price in cents. Preserve the artifact IDs, schemas and approval
-behavior. The example's `.owenflow-policy.json` records which contract governs
-each of the three steps. Commit that inventory with the approved app baseline.
-Run the [optional step policy](../../README.md#use-the-step-policy-in-your-app)
-from the trusted tools directory with the app checkout, full approved base SHA,
-and exact task path such as `steps/quote-order.ts`. From the Owenflow checkout,
-`npm run check:package` checks all three step assignments and runs this example
-against the installed tarball.
+| File | Change |
+| --- | --- |
+| `workflow.ts` | Wire the five steps. Each step's contract and implementation has a direct import. |
+| `artifacts.ts` | Define shared payload types and schemas for named artifacts. |
+| `contracts/<step>.ts` | Declare one step's inputs, outputs, and handler type. |
+| `steps/<step>.ts` | Implement a decision against its matching contract. |
+| `create-order.ts` | Bind the request and sample fixtures for both adapters. |
+| `cli.ts`, `http.ts` | Decode requests and translate receipts into transport responses. |
+
+The owner controls the artifacts, contracts, graph, fixtures, and acceptance tests.
+A pricing-only task edits `steps/price-order.ts` and imports its handler type
+from `contracts/price-order.ts`. Keep the matching entries in
+`.owenflow-policy.json` on the approved base. Run the
+[optional step policy](../../docs/trusted-pr-scope.md#check-a-delegated-step-in-your-application) from the trusted
+tools directory with the app checkout, full approved base SHA, and exact step path.
+From the Owenflow checkout, `npm run check:package` checks all five paths and runs
+the example against the installed tarball.

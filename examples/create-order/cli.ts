@@ -1,5 +1,5 @@
 import { WorkflowRunError } from '@typicalday/owenflow';
-import { createOrder } from './workflow.ts';
+import { createOrder } from './create-order.ts';
 
 async function main(args: string[]): Promise<number> {
   const [order] = args;
@@ -17,9 +17,9 @@ async function main(args: string[]): Promise<number> {
   }
 
   try {
-    const { outputs } = await createOrder(request);
-    console.log(JSON.stringify(outputs.receipt));
-    return outputs.receipt.accepted ? 0 : 3;
+    const receipt = await createOrder(request);
+    console.log(JSON.stringify(receipt));
+    return receipt.accepted ? 0 : 3;
   } catch (error) {
     if (error instanceof WorkflowRunError && error.phase === 'input') {
       console.error('Invalid order request.');

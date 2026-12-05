@@ -1,7 +1,9 @@
 {
   "steps": [
-    { "path": "steps/quote-order.ts", "contract": "contract.ts" },
-    { "path": "steps/check-stock.ts", "contract": "contract.ts" },
-    { "path": "steps/create-receipt.ts", "contract": "contract.ts" }
+    { "path": "steps/price-order.ts", "contract": "contracts/price-order.ts" },
+    { "path": "steps/allocate-stock.ts", "contract": "contracts/allocate-stock.ts" },
+    { "path": "steps/quote-delivery.ts", "contract": "contracts/quote-delivery.ts" },
+    { "path": "steps/total-order.ts", "contract": "contracts/total-order.ts" },
+    { "path": "steps/decide-order.ts", "contract": "contracts/decide-order.ts" }
   ]
 }

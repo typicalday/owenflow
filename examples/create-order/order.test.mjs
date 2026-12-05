@@ -2,29 +2,33 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { createOrder } from './dist/create-order.js';
 import { app } from './dist/http.js';
-import { createOrder } from './dist/workflow.js';
 
-const firstOrder = { orderId: 'order-private-first', sku: 'sample-notebook', quantity: 2, maxTotalCents: 900 };
-const receipt = { accepted: true, orderId: firstOrder.orderId, totalCents: 900 };
-const priceRefusal = { ...firstOrder, maxTotalCents: 899 };
-const stockRefusal = { ...firstOrder, quantity: 9, maxTotalCents: 5000 };
+const order = {
+  orderId: 'order-private-first', sku: 'sample-notebook', quantity: 2,
+  destination: 'metro', service: 'standard', maxTotalCents: 1100,
+};
+const receipt = { accepted: true, orderId: order.orderId, warehouse: 'central', totalCents: 1100 };
 const cli = fileURLToPath(new URL('./dist/cli.js', import.meta.url));
 
-function post(order) {
+function post(request) {
   return app.request('/orders', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(order),
+    body: JSON.stringify(request),
   });
 }
 
-test('Hono and CLI expose the same accepted result and business refusals', async () => {
-  for (const [input, expected, httpStatus, exitCode] of [
-    [firstOrder, receipt, 201, 0],
-    [priceRefusal, { accepted: false, reason: 'price-limit' }, 409, 3],
-    [stockRefusal, { accepted: false, reason: 'item-unavailable' }, 409, 3],
-  ]) {
+test('Hono and CLI agree on accepted orders and typed business refusals', async () => {
+  const cases = [
+    [order, receipt, 201, 0],
+    [{ ...order, service: 'express' }, { accepted: false, reason: 'price-limit' }, 409, 3],
+    [{ ...order, quantity: 9 }, { accepted: false, reason: 'item-unavailable' }, 409, 3],
+    [{ ...order, quantity: 6, destination: 'regional', service: 'express', maxTotalCents: 5000 },
+      { accepted: false, reason: 'delivery-unavailable' }, 409, 3],
+  ];
+  for (const [input, expected, httpStatus, exitCode] of cases) {
     const response = await post(input);
     assert.equal(response.status, httpStatus);
     assert.deepEqual(await response.json(), expected);
@@ -32,42 +36,55 @@ test('Hono and CLI expose the same accepted result and business refusals', async
     assert.equal(command.status, exitCode, command.stderr);
     assert.deepEqual(JSON.parse(command.stdout), expected);
   }
-
-  const invalid = { ...firstOrder, quantity: 0 };
-  assert.equal((await post(invalid)).status, 400);
-  assert.equal(spawnSync(process.execPath, [cli, JSON.stringify(invalid)]).status, 2);
+  const invalid = { ...order, service: 'overnight' };
+  const response = await post(invalid);
+  assert.equal(response.status, 400);
+  assert.deepEqual(await response.json(), { error: 'Invalid order request.' });
+  const command = spawnSync(process.execPath, [cli, JSON.stringify(invalid)], { encoding: 'utf8' });
+  assert.equal(command.status, 2);
+  assert.match(command.stderr, /Invalid order request/);
 });
 
-test('independent producers join by artifact identity and concurrent runs keep separate lineage', async () => {
-  const secondOrder = { ...firstOrder, orderId: 'order-private-second', quantity: 3, maxTotalCents: 1400 };
-  const [first, second] = await Promise.all([createOrder(firstOrder), createOrder(secondOrder)]);
-  assert.deepEqual(first.outputs.receipt, receipt);
-  assert.deepEqual(second.outputs.receipt, { accepted: true, orderId: secondOrder.orderId, totalCents: 1350 });
-  assert.notEqual(first.runId, second.runId);
+test('two requests show the fork and joins using separate metadata-only traces', async () => {
+  const next = { ...order, orderId: 'order-private-second', quantity: 6, maxTotalCents: 3000 };
+  const traces = [[], []];
+  const [first, second] = await Promise.all([order, next].map((input, index) => createOrder(input, {
+    onTrace(event) { traces[index].push(event); },
+  })));
+  assert.deepEqual(first, receipt);
+  assert.deepEqual(second, { accepted: true, orderId: next.orderId, warehouse: 'west', totalCents: 3000 });
 
-  for (const { trace, runId } of [first, second]) {
-    const find = (step, status) => trace.findIndex((event) => event.stepId === step && event.status === status);
-    const started = [find('quote-order', 'started'), find('check-stock', 'started')];
-    const succeeded = [find('quote-order', 'succeeded'), find('check-stock', 'succeeded')];
-    const joined = find('create-receipt', 'started');
-    assert(started.every((index) => index >= 0));
-    assert(Math.max(...started) < Math.min(...succeeded));
-    assert(Math.max(...succeeded) < joined);
+  assert.notEqual(traces[0][0].runId, traces[1][0].runId);
+  for (const trace of traces) {
+    const eventIndex = (step, status) => {
+      const index = trace.findIndex((event) => event.stepId === step && event.status === status);
+      assert(index >= 0, `${step}:${status} missing`);
+      return index;
+    };
+    const started = [eventIndex('price-order', 'started'), eventIndex('allocate-stock', 'started')];
+    const completed = [eventIndex('price-order', 'succeeded'), eventIndex('allocate-stock', 'succeeded')];
+    assert(Math.max(...started) < Math.min(...completed));
 
-    for (const [index, stepId, port] of [
-      [succeeded[0], 'quote-order', 'quote'],
-      [succeeded[1], 'check-stock', 'stock'],
-    ]) {
-      const [produced] = trace[index].outputs;
-      const consumed = trace[joined].inputs.find((input) => input.port === port);
-      assert.equal(consumed.artifactId, produced.artifactId);
-      assert.equal(consumed.available, true);
-      assert.deepEqual(consumed.source, { kind: 'step', stepId });
-      assert(produced.artifactId.startsWith(`${runId}/`));
+    const dependencies = [
+      ['allocate-stock', 'quote-delivery', 'allocation'],
+      ['price-order', 'total-order', 'merchandise'],
+      ['quote-delivery', 'total-order', 'delivery'],
+      ['allocate-stock', 'decide-order', 'allocation'],
+      ['total-order', 'decide-order', 'total'],
+    ];
+    for (const [producer, consumer, port] of dependencies) {
+      const published = eventIndex(producer, 'succeeded');
+      const consumed = eventIndex(consumer, 'started');
+      assert(published < consumed);
+      const [output] = trace[published].outputs;
+      const input = trace[consumed].inputs.find((entry) => entry.port === port);
+      assert.equal(input.artifactId, output.artifactId);
+      assert.equal(input.available, true);
+      assert.deepEqual(input.source, { kind: 'step', stepId: producer });
+      assert(output.artifactId.startsWith(`${trace[0].runId}/`));
     }
+    assert.equal(trace[eventIndex('decide-order', 'succeeded')].outputs[0].artifactName, 'order.receipt');
     const serialized = JSON.stringify(trace);
-    for (const value of [firstOrder.orderId, secondOrder.orderId, firstOrder.sku]) {
-      assert.equal(serialized.includes(value), false);
-    }
+    for (const payload of [order.orderId, next.orderId, order.sku]) assert(!serialized.includes(payload));
   }
 });

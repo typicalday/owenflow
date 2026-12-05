@@ -188,14 +188,16 @@ console.log(JSON.stringify({ text, status: result.trace[1]?.status, selected: pl
     'install', '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock',
     tarball, `hono@${pkg.devDependencies.hono}`, `@types/node@${pkg.devDependencies['@types/node']}`,
   ], createOrder);
-  const orderSteps = ['steps/quote-order.ts', 'steps/check-stock.ts', 'steps/create-receipt.ts'];
+  const orderSteps = ['price-order', 'allocate-stock', 'quote-delivery', 'total-order', 'decide-order'].map((step) => ({
+    path: `steps/${step}.ts`, contract: `contracts/${step}.ts`,
+  }));
   const orderInventory = JSON.parse(readFileSync(join(createOrder, '.owenflow-policy.json'), 'utf8'));
-  assert.deepEqual(orderInventory.steps, orderSteps.map((path) => ({ path, contract: 'contract.ts' })));
+  assert.deepEqual(orderInventory.steps, orderSteps);
   const orderBase = commitFixture(createOrder, [
     '.owenflow-policy.json', 'package.json', 'README.md', 'order.test.mjs', 'cli.ts', 'http.ts',
-    'contract.ts', 'workflow.ts', ...orderSteps,
+    'artifacts.ts', 'create-order.ts', 'workflow.ts', ...orderSteps.flatMap(({ path, contract }) => [path, contract]),
   ]);
-  for (const step of orderSteps) {
+  for (const { path: step } of orderSteps) {
     const path = join(createOrder, step);
     const contents = readFileSync(path, 'utf8');
     writeFileSync(path, `// Candidate step edit\n${contents}`);

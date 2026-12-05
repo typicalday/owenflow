@@ -1,23 +1,24 @@
-import { compileWorkflow, runWorkflow, StepDefinition } from '@typicalday/owenflow';
-import { offer, quoteStep, receipt, receiptStep, request, stockStep } from './contract.ts';
-import { checkStock } from './steps/check-stock.ts';
-import { createReceipt } from './steps/create-receipt.ts';
-import { quoteOrder } from './steps/quote-order.ts';
+import { compileWorkflow, StepDefinition } from '@typicalday/owenflow';
+import { offer, receipt, request, stock } from './artifacts.ts';
+import { priceOrderContract } from './contracts/price-order.ts';
+import { priceOrder } from './steps/price-order.ts';
+import { allocateStockContract } from './contracts/allocate-stock.ts';
+import { allocateStock } from './steps/allocate-stock.ts';
+import { quoteDeliveryContract } from './contracts/quote-delivery.ts';
+import { quoteDelivery } from './steps/quote-delivery.ts';
+import { totalOrderContract } from './contracts/total-order.ts';
+import { totalOrder } from './steps/total-order.ts';
+import { decideOrderContract } from './contracts/decide-order.ts';
+import { decideOrder } from './steps/decide-order.ts';
 
-const sampleOffer = Object.freeze({ sku: 'sample-notebook', unitPriceCents: 450, available: 8 });
-const workflow = compileWorkflow({
-  inputs: { request, offer },
-  outputs: { receipt },
+export const orderWorkflow = compileWorkflow({
+  inputs: { request, offer, stock },
   steps: [
-    new StepDefinition({ ...receiptStep, run: createReceipt }),
-    new StepDefinition({ ...stockStep, run: checkStock }),
-    new StepDefinition({ ...quoteStep, run: quoteOrder }),
+    new StepDefinition({ ...priceOrderContract, run: priceOrder }),
+    new StepDefinition({ ...allocateStockContract, run: allocateStock }),
+    new StepDefinition({ ...quoteDeliveryContract, run: quoteDelivery }),
+    new StepDefinition({ ...totalOrderContract, run: totalOrder }),
+    new StepDefinition({ ...decideOrderContract, run: decideOrder }),
   ],
+  outputs: { receipt },
 });
-
-export async function createOrder(request: unknown, signal?: AbortSignal) {
-  return runWorkflow(workflow, {
-    inputs: { request, offer: sampleOffer },
-    ...(signal === undefined ? {} : { signal }),
-  });
-}
