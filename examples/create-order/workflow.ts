@@ -1,5 +1,7 @@
 import { compileWorkflow, StepDefinition } from '@typicalday/owenflow';
 import { offer, receipt, request, stock } from './artifacts.ts';
+import { readOrderContract } from './steps/read-order/contract.ts';
+import { readOrder } from './steps/read-order/run.ts';
 import { priceOrderContract } from './steps/price-order/contract.ts';
 import { priceOrder } from './steps/price-order/run.ts';
 import { allocateStockContract } from './steps/allocate-stock/contract.ts';
@@ -14,6 +16,7 @@ import { decideOrder } from './steps/decide-order/run.ts';
 export const orderWorkflow = compileWorkflow({
   inputs: { request, offer, stock },
   steps: [
+    new StepDefinition({ ...readOrderContract, run: readOrder }),
     new StepDefinition({ ...priceOrderContract, run: priceOrder }),
     new StepDefinition({ ...allocateStockContract, run: allocateStock }),
     new StepDefinition({ ...quoteDeliveryContract, run: quoteDelivery }),

@@ -65,7 +65,23 @@ test('two requests show the fork and joins using separate metadata-only traces',
     const completed = [eventIndex('price-order', 'succeeded'), eventIndex('allocate-stock', 'succeeded')];
     assert(Math.max(...started) < Math.min(...completed));
 
+    const inputsByStep = {
+      'read-order': ['request'],
+      'price-order': ['items', 'offer'],
+      'allocate-stock': ['items', 'stock'],
+      'quote-delivery': ['allocation', 'shipping'],
+      'total-order': ['delivery', 'merchandise'],
+      'decide-order': ['allocation', 'purchaseLimit', 'total'],
+    };
+    for (const [step, ports] of Object.entries(inputsByStep)) {
+      assert.deepEqual(trace[eventIndex(step, 'started')].inputs.map((input) => input.port).sort(), ports);
+    }
+
     const dependencies = [
+      ['read-order', 'price-order', 'items'],
+      ['read-order', 'allocate-stock', 'items'],
+      ['read-order', 'quote-delivery', 'shipping'],
+      ['read-order', 'decide-order', 'purchaseLimit'],
       ['allocate-stock', 'quote-delivery', 'allocation'],
       ['price-order', 'total-order', 'merchandise'],
       ['quote-delivery', 'total-order', 'delivery'],
@@ -76,7 +92,7 @@ test('two requests show the fork and joins using separate metadata-only traces',
       const published = eventIndex(producer, 'succeeded');
       const consumed = eventIndex(consumer, 'started');
       assert(published < consumed);
-      const [output] = trace[published].outputs;
+      const output = trace[published].outputs.find((entry) => entry.port === port);
       const input = trace[consumed].inputs.find((entry) => entry.port === port);
       assert.equal(input.artifactId, output.artifactId);
       assert.equal(input.available, true);

@@ -6,6 +6,8 @@ const unitPrice = { type: 'integer', minimum: 0, maximum: 1_000_000 };
 const merchandiseCents = { ...unitPrice, maximum: quantity.maximum * unitPrice.maximum };
 const deliveryCents = { ...unitPrice, maximum: 750 };
 const totalCents = { ...unitPrice, maximum: merchandiseCents.maximum + deliveryCents.maximum };
+const destination = { enum: ['metro', 'regional'] };
+const service = { enum: ['standard', 'express'] };
 const warehouse = { enum: ['central', 'west'] };
 const warehouseStock = {
   type: 'object',
@@ -18,9 +20,30 @@ export const requestSchema: JsonSchema = {
   type: 'object',
   properties: {
     orderId: label, sku: label, quantity, maxTotalCents: totalCents,
-    destination: { enum: ['metro', 'regional'] }, service: { enum: ['standard', 'express'] },
+    destination, service,
   },
   required: ['orderId', 'sku', 'quantity', 'destination', 'service', 'maxTotalCents'],
+  additionalProperties: false,
+};
+
+export const itemsSchema: JsonSchema = {
+  type: 'object',
+  properties: { sku: label, quantity },
+  required: ['sku', 'quantity'],
+  additionalProperties: false,
+};
+
+export const shippingSchema: JsonSchema = {
+  type: 'object',
+  properties: { destination, service },
+  required: ['destination', 'service'],
+  additionalProperties: false,
+};
+
+export const purchaseLimitSchema: JsonSchema = {
+  type: 'object',
+  properties: { orderId: label, maxTotalCents: totalCents },
+  required: ['orderId', 'maxTotalCents'],
   additionalProperties: false,
 };
 

@@ -1,13 +1,21 @@
 export type Warehouse = 'central' | 'west';
 
-export interface OrderRequest {
-  orderId: string;
+export interface OrderItems {
   sku: string;
   quantity: number;
+}
+
+export interface OrderShipping {
   destination: 'metro' | 'regional';
   service: 'standard' | 'express';
+}
+
+export interface PurchaseLimit {
+  orderId: string;
   maxTotalCents: number;
 }
+
+export interface OrderRequest extends OrderItems, OrderShipping, PurchaseLimit {}
 
 export interface CatalogOffer {
   unitPriceCents: number;
