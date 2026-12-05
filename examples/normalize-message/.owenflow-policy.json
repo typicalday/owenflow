@@ -1,0 +1,12 @@
+{
+  "steps": [{ "path": "steps/normalize-message/run.ts", "contract": "steps/normalize-message/contract.ts" }],
+  "isolation": {
+    "steps": [{ "path": "steps/normalize-message/run.ts", "unit": ["steps/normalize-message/run.test.ts"] }],
+    "workflows": [{
+      "path": "workflow.ts", "steps": ["steps/normalize-message/run.ts"], "acceptance": ["normalize-message.test.ts"]
+    }],
+    "declarations": ["artifacts.ts", "steps/normalize-message/contract.ts"],
+    "adapters": ["normalize-message.ts", "cli.ts", "http.ts"],
+    "verification": []
+  }
+}

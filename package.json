@@ -19,11 +19,14 @@
     "node": ">=22.13.0"
   },
   "scripts": {
-    "build": "tsc",
+    "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
-    "test": "node --disable-warning=ExperimentalWarning --experimental-strip-types --test test/*.test.ts",
-    "check": "npm run typecheck && npm run check:boundaries && npm test && npm run build",
-    "check:boundaries": "node .dev/check-step-boundaries.mjs && node --test .dev/step-boundaries.test.mjs",
+    "test": "node .dev/run-checks.mjs test",
+    "test:all": "node .dev/run-checks.mjs test --full",
+    "check": "node .dev/run-checks.mjs check",
+    "check:full": "node .dev/run-checks.mjs check --full",
+    "lint:isolation": "node .dev/check-step-boundaries.mjs",
+    "check:boundaries": "npm run lint:isolation && node --test .dev/step-boundaries.test.mjs",
     "example": "node --disable-warning=ExperimentalWarning --experimental-strip-types examples/normalize-message/cli.ts",
     "bench:request": "node --disable-warning=ExperimentalWarning --experimental-strip-types .dev/bench-request.mjs",
     "prepack": "npm run build",
@@ -62,6 +65,7 @@
     "tools/*.mjs"
   ],
   "bin": {
-    "owenflow-policy": "tools/policy.mjs"
+    "owenflow-policy": "tools/policy.mjs",
+    "owenflow-check": "tools/check.mjs"
   }
 }

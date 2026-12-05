@@ -2,6 +2,8 @@ import { execFileSync } from 'node:child_process';
 import { lstatSync, realpathSync } from 'node:fs';
 import { join } from 'node:path';
 
+export const inventoryPath = '.owenflow-policy.json';
+
 function git(args, cwd) {
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith('GIT_')));
   return execFileSync('git', [
@@ -38,21 +40,24 @@ export function readBaselineFile(root, base, path) {
   return git(['show', `${base}:${path}`], root);
 }
 
+function requireCandidateFile(root, path) {
+  const parts = path.split('/');
+  for (let length = 1; length < parts.length; length += 1) {
+    const directory = join(root, ...parts.slice(0, length));
+    if (!lstatSync(directory, { throwIfNoEntry: false })?.isDirectory()) {
+      throw new Error(`Retain the real directories leading to ${path}.`);
+    }
+  }
+  const file = lstatSync(join(root, path), { throwIfNoEntry: false });
+  if (!file?.isFile() || (file.mode & 0o111) !== 0) {
+    throw new Error(`Retain ${path} as a regular, non-executable file.`);
+  }
+}
+
 export function checkStepScope(root, base, step, extraOutputs = []) {
   if (!isSourcePath(step)) throw new Error('Provide the exact approved TypeScript step path.');
   requireBaselineFile(root, base, step);
-
-  const stepParts = step.split('/');
-  for (let length = 1; length < stepParts.length; length += 1) {
-    const directory = join(root, ...stepParts.slice(0, length));
-    if (!lstatSync(directory, { throwIfNoEntry: false })?.isDirectory()) {
-      throw new Error(`Retain the real directories leading to ${step}.`);
-    }
-  }
-  const candidateFile = lstatSync(join(root, step), { throwIfNoEntry: false });
-  if (!candidateFile?.isFile() || (candidateFile.mode & 0o111) !== 0) {
-    throw new Error(`Retain ${step} as a regular, non-executable file.`);
-  }
+  requireCandidateFile(root, step);
 
   const diff = ['diff', '--no-ext-diff', '--no-textconv', '--no-renames', '--name-only', '-z'];
   const changed = new Set([

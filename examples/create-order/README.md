@@ -1,65 +1,66 @@
-# Create an order through Hono or the CLI
+# Order and delivery workflows
 
-This example installs Owenflow's packed release candidate as an application
-dependency. Both adapters call `createOrder` on the same compiled graph.
+The [order workflow](workflows/order/workflow.ts) validates a request, prices its items, checks stock, and produces a receipt. The [delivery-check workflow](workflows/delivery-check/workflow.ts) takes an existing allocation and shipping preferences and returns a delivery quote and budget assessment. Both register the same delivery steps with their original contracts.
 
-```text
-order.request + catalog.offer ── quote-order ── order.quote ─┐
-order.request + catalog.offer ── check-stock ── order.stock ─┼─ create-receipt ── order.receipt
-order.request ────────────────────────────────────────────────┘
-```
+| Scope | Owns |
+| --- | --- |
+| [Delivery domain](domains/delivery) | The shipping and base-rate roles and `calculate-base-rate`. The tariff lives in the step's private `rates.ts`. |
+| [Application](application) | Allocation, purchase-limit, quote, and delivery-budget contracts, plus the `quote-delivery` and `review-delivery-budget` steps used by both workflows. |
+| [Order workflow](workflows/order) | Its request, merchandise, stock, total, and receipt contracts and the steps specific to placing an order. |
 
-The quote and stock handlers can start independently. The receipt handler
-declares the quote and stock artifacts in addition to the original request.
-The graph starts the receipt step after both producers publish their outputs.
-The host seeds a
-read-only sample offer of eight notebooks at 450 cents each. A receipt is an
-in-memory result. The example performs no writes, reservations, or payments.
+Each scope keeps TypeScript interfaces, JSON Schemas, and named artifact declarations in `interfaces.ts`, `schemas.ts`, and `artifacts.ts`. Each step's `contract.ts` names its input and output roles. Its `run.ts` performs the transformation. The owner imports both directly in each graph. A binding names a business role as well as a schema. Both graphs use the canonical `delivery.shipping` role, supplied by `read-order` in the order graph and seeded at ingress in delivery check.
 
-## Run from a separate application
+`calculate-base-rate` publishes one `delivery.base-rate` per run. `quote-delivery` combines it with the shipping preferences and allocation. `review-delivery-budget` checks whether the base rate alone fits within the purchase limit. Each consumer starts when its own inputs are ready and reads the same immutable occurrence. The acceptance tests check the producer count and occurrence IDs. The budget assessment is an independent output of the order graph. The receipt uses the actual quoted total, including merchandise and any delivery surcharges.
 
-From the Owenflow checkout, install the locked development dependencies, then
-pack and copy the example into a temporary application.
+## Place an order
+
+From the Owenflow checkout, install dependencies and build the package once.
 
 ```sh
 npm ci --ignore-scripts
+npm run build
+node --experimental-strip-types examples/create-order/cli.ts \
+  '{"orderId":"example-order","sku":"sample-notebook","quantity":2,"destination":"metro","service":"standard","maxTotalCents":1100}'
+```
+
+The CLI prints `{"accepted":true,"orderId":"example-order","warehouse":"central","totalCents":1100}`. [Hono](http.ts) accepts the same JSON at `POST /orders` and returns HTTP 201. Both adapters call [`createOrder`](create-order.ts), which seeds the request and sample catalog and warehouse data, runs the order graph, and returns its receipt.
+
+| Request outcome | HTTP | CLI exit code |
+| --- | --- | --- |
+| Accepted | 201 | 0 |
+| `price-limit`, `item-unavailable`, or `delivery-unavailable` | 409 | 3 |
+| Invalid input, such as an unknown shipping service | 400 | 2 |
+
+The sample catalog prices notebooks at 450 cents. Central has four units and west has eight. Allocation chooses the first warehouse with the full quantity. Standard metro delivery from central costs 200 cents. Regional delivery has a higher base rate, express service and west fulfillment add surcharges, and west cannot serve regional express orders. The example returns an in-memory receipt. Pass `{ onTrace(event) { console.log(event.stepId, event.status); } }` as the second argument to `createOrder` to see the execution order.
+
+## Run as a separate application
+
+From the Owenflow checkout, pack the library and install it alongside a copy of the example.
+
+```sh
 order_demo=$(mktemp -d)
 npm pack --pack-destination "$order_demo"
 cp -R examples/create-order "$order_demo/app"
 cd "$order_demo/app"
 npm init -y
 npm pkg set type=module
-npm install ../typicalday-owenflow-0.1.0-rc.3.tgz hono@4.13.23
-npm install --save-dev typescript@5.9.3 @types/node@22.19.19
-./node_modules/.bin/tsc --module NodeNext --target ES2023 --strict --types node \
-  --rewriteRelativeImportExtensions --outDir dist cli.ts http.ts
-node dist/cli.js '{"orderId":"example-order","sku":"sample-notebook","quantity":2,"maxTotalCents":900}'
-node --test order.test.mjs
+npm install ../typicalday-owenflow-*.tgz hono@4.13.23
+npm install --save-dev typescript@5.9.3
+./node_modules/.bin/owenflow-check --full
 ```
 
-The CLI prints `{"accepted":true,"orderId":"example-order","totalCents":900}`.
-The test calls Hono in process, compares its response with the CLI and checks
-that the receipt consumes the same run-local quote and stock occurrences its
-producers committed. It also checks that two concurrent requests have separate
-results and lineage, and that the trace omits order IDs and SKU values.
+Use `node --experimental-strip-types cli.ts` with the same JSON to run the installed example. The [delivery-check acceptance suite](workflows/delivery-check/delivery-check.test.ts) shows how to call the second graph with `runWorkflow`.
 
-| Request | Expected result | HTTP | CLI exit |
-| --- | --- | --- | --- |
-| Two notebooks with a 900-cent limit | Accepted receipt for 900 cents | 201 | 0 |
-| Two notebooks with an 899-cent limit | `price-limit` | 409 | 3 |
-| Nine notebooks with a 5,000-cent limit | `item-unavailable` | 409 | 3 |
-| Quantity zero | Invalid request | 400 | 2 |
+## Verify a delegated change
 
-## Delegate one handler
+The [inventory](.owenflow-policy.json) records the step implementations, their allowed private files, their isolated unit suites, and each graph's whole-workflow acceptance tests. Each unit suite calls a single handler with artifact fixtures. An edit to `calculate-base-rate/run.ts` or its `rates.ts` selects that step's unit suite and both workflows' acceptance suites.
 
-The owner controls `contract.ts`, `workflow.ts`, the sample offer and the
-acceptance test. A quote-only task edits `steps/quote-order.ts`. Its handler
-imports only the approved type and multiplies the requested quantity by the
-offer's price in cents. Preserve the artifact IDs, schemas and approval
-behavior. The example's `.owenflow-policy.json` records which contract governs
-each of the three steps. Commit that inventory with the approved app baseline.
-Run the [optional step policy](../../README.md#use-the-step-policy-in-your-app)
-from the trusted tools directory with the app checkout, full approved base SHA,
-and exact task path such as `steps/quote-order.ts`. From the Owenflow checkout,
-`npm run check:package` checks all three step assignments and runs this example
-against the installed tarball.
+From the candidate application checkout, use the [reviewer-installed policy and check commands](../../docs/trusted-pr-scope.md) with an approved base commit. Give the scope command the exact file delegated for the edit. This example delegates the private rate module.
+
+```sh
+node "$trusted_tools/node_modules/.bin/owenflow-policy" \
+  "$PWD" "$approved_base_sha" domains/delivery/steps/calculate-base-rate/rates.ts
+node "$trusted_tools/node_modules/.bin/owenflow-check" --base "$approved_base_sha"
+```
+
+The scope command verifies the authorized edit set. The check command reports changed paths, why it selected each suite, and which suites it deferred. Pass `--plan` to see that report before executing tests, or `--full` to run every suite. Follow the application's normal candidate execution controls when running proposed code.

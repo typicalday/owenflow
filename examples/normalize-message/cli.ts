@@ -1,5 +1,5 @@
-import { WorkflowRunError } from '../../src/core/index.ts';
-import { normalizeMessage } from './workflow.ts';
+import { WorkflowRunError } from '@typicalday/owenflow';
+import { normalizeMessage } from './normalize-message.ts';
 
 async function main(args: string[]): Promise<number> {
   const [body] = args;

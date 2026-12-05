@@ -5,11 +5,17 @@ const { default: ts } = await import('typescript').catch((error) => {
   throw new Error('Install TypeScript in the trusted policy tool installation to run the Owenflow step checker.', { cause: error });
 });
 
+export { ts };
+
 const globalConstants = new Set(['Infinity', 'NaN', 'undefined']);
 const primitiveConversions = new Set(['Boolean', 'Number', 'String']);
-const globalTypes = new Set(['AbortSignal', 'Array', 'Error', 'Readonly', 'ReadonlyArray']);
+const globalTypes = new Set([
+  'AbortSignal', 'Array', 'Awaited', 'Error', 'Exclude', 'Extract', 'NonNullable', 'Omit',
+  'Parameters', 'Partial', 'Pick', 'Readonly', 'ReadonlyArray', 'Record', 'Required', 'ReturnType',
+]);
 const staticOperations = new Map([
   ['Array', new Set(['from', 'isArray', 'of'])],
+  ['Math', new Set(['abs', 'ceil', 'floor', 'max', 'min', 'round', 'trunc'])],
   ['Number', new Set(['isFinite', 'isInteger', 'isNaN', 'isSafeInteger'])],
 ]);
 const restrictedMembers = new Set([
@@ -21,7 +27,7 @@ function createProgram(file) {
   return ts.createProgram([file], { noResolve: true, noLib: true, types: [] });
 }
 
-function memberName(node) {
+export function memberName(node) {
   if (ts.isPropertyAccessExpression(node)) return node.name;
   if (ts.isBindingElement(node)) return node.propertyName ?? node.name;
   if (ts.isPropertyAssignment(node) || ts.isMethodDeclaration(node) ||
@@ -29,7 +35,7 @@ function memberName(node) {
   return undefined;
 }
 
-function isNonReferenceIdentifier(node) {
+export function isNonReferenceIdentifier(node) {
   const parent = node.parent;
   return (ts.isPropertyAccessExpression(parent) && parent.name === node) ||
     (ts.isQualifiedName(parent) && parent.right === node) ||
@@ -47,10 +53,17 @@ function referenceSymbol(checker, node) {
     : checker.getSymbolAtLocation(node);
 }
 
-function isLocalIdentifier(checker, source, node) {
+export function isLocalIdentifier(checker, source, node) {
   return ts.isIdentifier(node) && referenceSymbol(checker, node)?.declarations?.some(
     (declaration) => declaration.getSourceFile() === source,
   );
+}
+
+function isModuleBinding(checker, node) {
+  return referenceSymbol(checker, node)?.declarations?.some((declaration) =>
+    ts.isFunctionDeclaration(declaration) && ts.isSourceFile(declaration.parent) ||
+    ts.isVariableDeclaration(declaration) && ts.isVariableStatement(declaration.parent.parent) &&
+    ts.isSourceFile(declaration.parent.parent.parent));
 }
 
 function isApprovedGlobalUse(node) {
@@ -77,7 +90,7 @@ function writeTarget(node) {
   return undefined;
 }
 
-function isHandlerDeclaration(statement) {
+export function isHandlerDeclaration(statement) {
   if (!ts.isVariableStatement(statement) ||
       !(statement.declarationList.flags & ts.NodeFlags.Const) ||
       !statement.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.ExportKeyword)) return false;
@@ -85,6 +98,18 @@ function isHandlerDeclaration(statement) {
   return statement.declarationList.declarations.length === 1 &&
     ts.isIdentifier(declaration.name) && declaration.initializer !== undefined &&
     (ts.isArrowFunction(declaration.initializer) || ts.isFunctionExpression(declaration.initializer));
+}
+
+function isPrivateDeclaration(statement) {
+  if (ts.isFunctionDeclaration(statement)) return statement.body !== undefined &&
+    !statement.modifiers?.some((modifier) => modifier.kind === ts.SyntaxKind.DefaultKeyword);
+  if (!ts.isVariableStatement(statement) || !(statement.declarationList.flags & ts.NodeFlags.Const)) return false;
+  return statement.declarationList.declarations.every(({ name, initializer }) => {
+    if (!ts.isIdentifier(name) || !initializer) return false;
+    return ts.isArrowFunction(initializer) || ts.isFunctionExpression(initializer) ||
+      ts.isStringLiteral(initializer) || ts.isNumericLiteral(initializer) ||
+      [ts.SyntaxKind.TrueKeyword, ts.SyntaxKind.FalseKeyword, ts.SyntaxKind.NullKeyword].includes(initializer.kind);
+  });
 }
 
 function isInputValue(node, checker, context) {
@@ -112,7 +137,7 @@ function isDataReason(node, checker, context) {
   return ts.isVariableDeclaration(declaration) && isInputValue(declaration.initializer, checker, context);
 }
 
-export function inspectFile(file, root, { allowedImports, step }) {
+export function inspectFile(file, root, { allowedImports, step, privateModule = false, runtimeImports = new Set() }) {
   const findings = [];
   const program = createProgram(file);
   const source = program.getSourceFile(file);
@@ -137,18 +162,18 @@ export function inspectFile(file, root, { allowedImports, step }) {
     report(directive.pos, 'Remove the triple-slash reference.');
   }
   let context;
-  if (step) {
+  if (step || privateModule) {
     let handlers = 0;
     for (const statement of source.statements) {
-      if (isHandlerDeclaration(statement)) {
+      if (step && isHandlerDeclaration(statement)) {
         handlers += 1;
         context = statement.declarationList.declarations[0].initializer.parameters[0];
-      } else if (!ts.isImportDeclaration(statement) && !ts.isTypeAliasDeclaration(statement) &&
-               !ts.isInterfaceDeclaration(statement)) {
+      } else if (!(privateModule && isPrivateDeclaration(statement)) && !ts.isImportDeclaration(statement) &&
+               !ts.isTypeAliasDeclaration(statement) && !ts.isInterfaceDeclaration(statement)) {
         report(statement.getStart(source), 'Put helpers and state inside the exported handler. Only type declarations, type imports, and the handler belong at module scope.');
       }
     }
-    if (handlers !== 1) report(0, 'Export exactly one handler as a const arrow or function expression.');
+    if (step && handlers !== 1) report(0, 'Export exactly one handler as a const arrow or function expression.');
   }
 
   function visit(node) {
@@ -157,23 +182,25 @@ export function inspectFile(file, root, { allowedImports, step }) {
       const specifier = node.moduleSpecifier;
       if (!ts.isStringLiteral(specifier) || !allowedImports.has(specifier.text)) {
         reject('Import only approved modules. Use the step API and own contracts in steps, or an inventoried step in the workflow.');
-      } else if (step && !node.importClause?.isTypeOnly) {
-        reject('Use import type in a step. Runtime contract and framework objects belong to the workflow.');
+      } else if ((step || privateModule) && !node.importClause?.isTypeOnly && !runtimeImports.has(specifier.text)) {
+        reject('Use import type for declarative dependencies. Steps can only import runtime values from their own private modules.');
       } else if (!node.importClause?.namedBindings || !ts.isNamedImports(node.importClause.namedBindings) || node.importClause.name) {
         reject('Use named imports so the dependency is explicit.');
       }
       return;
     }
     if (ts.isImportEqualsDeclaration(node) || ts.isImportTypeNode(node) ||
-        ts.isExportDeclaration(node) && node.moduleSpecifier ||
+        ts.isExportDeclaration(node) && (step || privateModule || node.moduleSpecifier) ||
         node.kind === ts.SyntaxKind.ImportKeyword) {
       reject('Use approved static imports instead of dynamic imports, import aliases, or re-exports.');
       return;
     }
-    if (step) {
+    if (step || privateModule) {
       const target = writeTarget(node);
       if (ts.isDeleteExpression(node) || target && !isLocalIdentifier(checker, source, target)) {
         reject('Write only to local variables. Writes to members, globals, and destructuring targets are unavailable in a step.');
+      } else if (target && isModuleBinding(checker, target)) {
+        reject('Keep module bindings unchanged. Write to a variable local to an invocation.');
       } else if (target && context && (isInputValue(target, checker, context) ||
           referenceSymbol(checker, target)?.declarations?.includes(context))) {
         reject('Keep the handler context and its input binding unchanged. Write to a local variable instead.');

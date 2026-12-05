@@ -2,13 +2,12 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import {
-  messageInput, normalizedMessage, normalizeMessageStep,
-  type NormalizeMessageHandler,
-} from '../examples/normalize-message/contracts.ts';
-import app from '../examples/normalize-message/http.ts';
-import { normalizeMessage } from '../examples/normalize-message/workflow.ts';
-import { compileWorkflow, defineStep, runWorkflow, WorkflowRunError } from '../src/core/index.ts';
+import { messageInput, normalizedMessage } from './artifacts.ts';
+import app from './http.ts';
+import { normalizeMessage } from './normalize-message.ts';
+import { normalizeMessageStep } from './steps/normalize-message/contract.ts';
+import type { NormalizeMessageHandler } from './steps/normalize-message/contract.ts';
+import { compileWorkflow, defineStep, runWorkflow, WorkflowRunError } from '@typicalday/owenflow';
 
 function post(body: string) {
   return app.request('/normalize', {
@@ -22,7 +21,7 @@ function cli(body: string) {
   return spawnSync(process.execPath, [
     '--disable-warning=ExperimentalWarning',
     '--experimental-strip-types',
-    fileURLToPath(new URL('../examples/normalize-message/cli.ts', import.meta.url)),
+    fileURLToPath(new URL('./cli.ts', import.meta.url)),
     body,
   ], { encoding: 'utf8' });
 }

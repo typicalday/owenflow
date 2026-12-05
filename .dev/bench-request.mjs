@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { cpus, release } from 'node:os';
 import { Hono } from 'hono';
-import { normalize } from '../examples/normalize-message/steps/normalize.ts';
-import { normalizeMessage } from '../examples/normalize-message/workflow.ts';
+import { normalize } from '../examples/normalize-message/steps/normalize-message/run.ts';
+import { normalizeMessage } from '../examples/normalize-message/normalize-message.ts';
 
 function route(transform) {
   const app = new Hono();

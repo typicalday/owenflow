@@ -1,7 +1,58 @@
 {
   "steps": [
-    { "path": "steps/quote-order.ts", "contract": "contract.ts" },
-    { "path": "steps/check-stock.ts", "contract": "contract.ts" },
-    { "path": "steps/create-receipt.ts", "contract": "contract.ts" }
-  ]
+    { "path": "workflows/order/steps/read-order/run.ts", "contract": "workflows/order/steps/read-order/contract.ts" },
+    { "path": "workflows/order/steps/price-order/run.ts", "contract": "workflows/order/steps/price-order/contract.ts" },
+    { "path": "workflows/order/steps/allocate-stock/run.ts", "contract": "workflows/order/steps/allocate-stock/contract.ts" },
+    { "path": "domains/delivery/steps/calculate-base-rate/run.ts", "contract": "domains/delivery/steps/calculate-base-rate/contract.ts" },
+    { "path": "application/steps/quote-delivery/run.ts", "contract": "application/steps/quote-delivery/contract.ts" },
+    { "path": "application/steps/review-delivery-budget/run.ts", "contract": "application/steps/review-delivery-budget/contract.ts" },
+    { "path": "workflows/order/steps/total-order/run.ts", "contract": "workflows/order/steps/total-order/contract.ts" },
+    { "path": "workflows/order/steps/decide-order/run.ts", "contract": "workflows/order/steps/decide-order/contract.ts" }
+  ],
+  "isolation": {
+    "steps": [
+      { "path": "workflows/order/steps/read-order/run.ts", "unit": ["workflows/order/steps/read-order/run.test.ts"] },
+      { "path": "workflows/order/steps/price-order/run.ts", "unit": ["workflows/order/steps/price-order/run.test.ts"] },
+      { "path": "workflows/order/steps/allocate-stock/run.ts", "unit": ["workflows/order/steps/allocate-stock/run.test.ts"] },
+      {
+        "path": "domains/delivery/steps/calculate-base-rate/run.ts",
+        "private": ["domains/delivery/steps/calculate-base-rate/rates.ts"],
+        "unit": ["domains/delivery/steps/calculate-base-rate/run.test.ts"]
+      },
+      { "path": "application/steps/quote-delivery/run.ts", "unit": ["application/steps/quote-delivery/run.test.ts"] },
+      { "path": "application/steps/review-delivery-budget/run.ts", "unit": ["application/steps/review-delivery-budget/run.test.ts"] },
+      { "path": "workflows/order/steps/total-order/run.ts", "unit": ["workflows/order/steps/total-order/run.test.ts"] },
+      { "path": "workflows/order/steps/decide-order/run.ts", "unit": ["workflows/order/steps/decide-order/run.test.ts"] }
+    ],
+    "workflows": [
+      {
+        "path": "workflows/order/workflow.ts",
+        "steps": [
+          "workflows/order/steps/read-order/run.ts", "workflows/order/steps/price-order/run.ts", "workflows/order/steps/allocate-stock/run.ts",
+          "domains/delivery/steps/calculate-base-rate/run.ts",
+          "application/steps/quote-delivery/run.ts", "application/steps/review-delivery-budget/run.ts",
+          "workflows/order/steps/total-order/run.ts", "workflows/order/steps/decide-order/run.ts"
+        ],
+        "acceptance": ["workflows/order/order.test.mjs"]
+      },
+      {
+        "path": "workflows/delivery-check/workflow.ts",
+        "steps": [
+          "domains/delivery/steps/calculate-base-rate/run.ts",
+          "application/steps/quote-delivery/run.ts", "application/steps/review-delivery-budget/run.ts"
+        ],
+        "acceptance": ["workflows/delivery-check/delivery-check.test.ts"]
+      }
+    ],
+    "declarations": [
+      "application/interfaces.ts", "application/schemas.ts", "application/artifacts.ts",
+      "workflows/order/interfaces.ts", "workflows/order/schemas.ts", "workflows/order/artifacts.ts",
+      "domains/delivery/interfaces.ts", "domains/delivery/schemas.ts", "domains/delivery/artifacts.ts",
+      "workflows/order/steps/read-order/contract.ts", "workflows/order/steps/price-order/contract.ts", "workflows/order/steps/allocate-stock/contract.ts",
+      "domains/delivery/steps/calculate-base-rate/contract.ts", "application/steps/quote-delivery/contract.ts",
+      "application/steps/review-delivery-budget/contract.ts", "workflows/order/steps/total-order/contract.ts", "workflows/order/steps/decide-order/contract.ts"
+    ],
+    "adapters": ["cli.ts", "http.ts", "create-order.ts"],
+    "verification": []
+  }
 }

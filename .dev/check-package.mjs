@@ -3,16 +3,25 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
+import { fullSuites, runTests } from '../tools/check-selection.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const npm = process.env.npm_execpath;
 assert.ok(npm, 'Run this check through npm run check:package');
-const [option, destination, ...extra] = process.argv.slice(2);
-assert.ok(option === undefined || option === '--retain' && destination?.trim() && extra.length === 0,
-  'Usage: npm run check:package -- [--retain <new-directory>]');
-const retained = destination === undefined ? undefined : resolve(destination);
+const { values } = parseArgs({
+  options: {
+    retain: { type: 'string' },
+    suite: { type: 'string', multiple: true },
+    'smoke-only': { type: 'boolean' },
+  },
+});
+assert.ok(!values['smoke-only'] || !values.suite, 'Use --suite or --smoke-only.');
+const fullExamples = !values['smoke-only'] && !values.suite;
+const examplesMode = fullExamples ? 'full' : 'selective';
+const retained = values.retain === undefined ? undefined : resolve(values.retain);
 if (retained !== undefined) {
   assert.ok(!lstatSync(retained, { throwIfNoEntry: false }), 'The retained package directory must not exist.');
 }
@@ -61,7 +70,7 @@ try {
   assert.ok(files.has('README.md'), 'Missing README.md');
   assert.ok(files.has('LICENSE'), 'Missing LICENSE');
   for (const file of files) {
-    assert.match(file, /^(?:README\.md|LICENSE|package\.json|dist\/src\/(?:core|verification)\/.+\.(?:js|d\.ts)|tools\/(?:policy|step-boundaries|step-scope)\.mjs)$/);
+    assert.match(file, /^(?:README\.md|LICENSE|package\.json|dist\/src\/(?:core|verification)\/.+\.(?:js|d\.ts)|tools\/(?:adapter-isolation|application-isolation|check|check-selection|declaration-isolation|test-isolation|policy|step-boundaries|step-scope)\.mjs)$/);
   }
   for (const target of Object.values(pkg.exports)) {
     assert.ok(files.has(target.types.slice(2)), `Missing declaration ${target.types}`);
@@ -70,6 +79,8 @@ try {
 
   assert.equal(pkg.bin['owenflow-policy'], 'tools/policy.mjs');
   assert.ok(files.has(pkg.bin['owenflow-policy']));
+  assert.equal(pkg.bin['owenflow-check'], 'tools/check.mjs');
+  assert.ok(files.has(pkg.bin['owenflow-check']));
   writeFileSync(join(app, 'package.json'), JSON.stringify({ name: 'owenflow-package-check', private: true, type: 'module' }));
   writeFileSync(join(tools, 'package.json'), JSON.stringify({ name: 'trusted-owenflow-policy-check', private: true }));
   run(npm, [
@@ -181,32 +192,74 @@ console.log(JSON.stringify({ text, status: result.trace[1]?.status, selected: pl
   run(tsc, ['--module', 'NodeNext', '--target', 'ES2023', '--strict', '--outDir', 'dist', 'consumer.mts'], app, 'inherit');
   run(join(app, 'dist/consumer.mjs'), [], app, 'inherit');
 
-  const createOrder = join(scratch, 'create-order');
-  cpSync(join(root, 'examples/create-order'), createOrder, { recursive: true });
-  writeFileSync(join(createOrder, 'package.json'), JSON.stringify({ name: 'create-order-check', private: true, type: 'module' }));
-  run(npm, [
-    'install', '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock',
-    tarball, `hono@${pkg.devDependencies.hono}`, `@types/node@${pkg.devDependencies['@types/node']}`,
-  ], createOrder);
-  const orderSteps = ['steps/quote-order.ts', 'steps/check-stock.ts', 'steps/create-receipt.ts'];
-  const orderInventory = JSON.parse(readFileSync(join(createOrder, '.owenflow-policy.json'), 'utf8'));
-  assert.deepEqual(orderInventory.steps, orderSteps.map((path) => ({ path, contract: 'contract.ts' })));
-  const orderBase = commitFixture(createOrder, [
-    '.owenflow-policy.json', 'package.json', 'README.md', 'order.test.mjs', 'cli.ts', 'http.ts',
-    'contract.ts', 'workflow.ts', ...orderSteps,
-  ]);
-  for (const step of orderSteps) {
-    const path = join(createOrder, step);
-    const contents = readFileSync(path, 'utf8');
-    writeFileSync(path, `// Candidate step edit\n${contents}`);
-    run(policy, [createOrder, orderBase, step], tools, 'inherit');
-    writeFileSync(path, contents);
+  if (!values['smoke-only']) {
+    const createOrder = join(scratch, 'create-order');
+    const orderSource = join(root, 'examples/create-order');
+    const ignored = new Set(['node_modules', 'dist', '.git']);
+    cpSync(orderSource, createOrder, {
+      recursive: true,
+      filter: (file) => !relative(orderSource, file).split('/').some((part) => ignored.has(part)),
+    });
+    writeFileSync(join(createOrder, 'package.json'), JSON.stringify({ name: 'create-order-check', private: true, type: 'module' }));
+    const orderBase = fullExamples ? commitFixture(createOrder, ['.']) : undefined;
+    run(npm, [
+      'install', '--no-save', '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock',
+      tarball, `hono@${pkg.devDependencies.hono}`, `@types/node@${pkg.devDependencies['@types/node']}`,
+    ], createOrder);
+
+    const orderInventory = JSON.parse(readFileSync(join(createOrder, '.owenflow-policy.json'), 'utf8'));
+    const orderSuites = fullSuites(createOrder);
+    const orderChecks = fullExamples ? orderSuites : values.suite;
+    for (const suite of orderChecks) assert.ok(orderSuites.includes(suite), `Unknown installed order suite ${suite}`);
+    const check = join(tools, 'node_modules', '.bin', 'owenflow-check');
+    if (fullExamples) {
+      run(tsc, [
+        '--module', 'NodeNext', '--target', 'ES2023', '--strict', '--types', 'node',
+        '--rewriteRelativeImportExtensions', '--outDir', 'dist', 'cli.ts', 'http.ts',
+        ...orderChecks.filter((file) => file.endsWith('.ts')),
+      ], createOrder, 'inherit');
+      run(check, ['--full', '--base', orderBase], createOrder, 'inherit');
+
+      for (const { path: step } of orderInventory.steps) {
+        const path = join(createOrder, step);
+        const contents = readFileSync(path, 'utf8');
+        writeFileSync(path, `// Candidate step edit\n${contents}`);
+        run(policy, [createOrder, orderBase, step], tools, 'inherit');
+        writeFileSync(path, contents);
+      }
+
+      const baseRate = 'domains/delivery/steps/calculate-base-rate/run.ts';
+      const baseRatePath = join(createOrder, baseRate);
+      const baseRateSource = readFileSync(baseRatePath, 'utf8');
+      writeFileSync(baseRatePath, `// Candidate reusable step edit\n${baseRateSource}`);
+      const selected = run(check, ['--base', orderBase], createOrder);
+      assert.match(selected, /Verification mode: selective/u);
+      assert.deepEqual([...selected.matchAll(/^Run (\S+) —/gmu)].map(([, file]) => file), [
+        'domains/delivery/steps/calculate-base-rate/run.test.ts',
+        'workflows/delivery-check/delivery-check.test.ts',
+        'workflows/order/order.test.mjs',
+      ]);
+      assert.match(selected, /^Defer workflows\/order\/steps\/price-order\/run\.test\.ts$/mu);
+      writeFileSync(baseRatePath, baseRateSource);
+      console.log('Installed owenflow-check selected the base-rate suite and both consuming workflows.');
+
+      const price = 'workflows/order/steps/price-order/run.ts';
+      const protectedTest = join(createOrder, 'workflows/order/steps/price-order/run.test.ts');
+      const protectedSource = readFileSync(protectedTest, 'utf8');
+      writeFileSync(protectedTest, `// Out-of-scope test edit\n${protectedSource}`);
+      const protectedRefusal = spawnSync(process.execPath, [policy, createOrder, orderBase, price], { cwd: tools, encoding: 'utf8' });
+      assert.equal(protectedRefusal.status, 1);
+      assert.match(protectedRefusal.stderr, /Out-of-scope paths:[\s\S]*workflows\/order\/steps\/price-order\/run\.test\.ts/u);
+      assert.doesNotMatch(protectedRefusal.stdout, /Verification mode/u);
+      writeFileSync(protectedTest, protectedSource);
+      console.log('Trusted task scope rejected a protected pricing-test edit before execution.');
+    } else {
+      console.log(`Installed order suites: ${orderChecks.join(', ')}`);
+      runTests(createOrder, orderChecks);
+    }
+  } else {
+    console.log('Installed example suites deferred by repository selection.');
   }
-  run(tsc, [
-    '--module', 'NodeNext', '--target', 'ES2023', '--strict', '--types', 'node',
-    '--rewriteRelativeImportExtensions', '--outDir', 'dist', 'cli.ts', 'http.ts',
-  ], createOrder, 'inherit');
-  run('--test', ['order.test.mjs'], createOrder, 'inherit');
 
   const testedBytes = readFileSync(tarball);
   assert.equal(sha256(testedBytes), testedDigest, 'The tarball changed during the package checks.');
@@ -215,6 +268,13 @@ console.log(JSON.stringify({ text, status: result.trace[1]?.status, selected: pl
     try {
       writeFileSync(join(retained, packed.filename), testedBytes, { flag: 'wx' });
       writeFileSync(join(retained, 'SHA256SUMS'), `${testedDigest}  ${packed.filename}\n`, { flag: 'wx' });
+      writeFileSync(join(retained, 'VERIFICATION.txt'), [
+        `Verification mode: ${examplesMode}`,
+        `Git revision: ${execFileSync('git', ['rev-parse', 'HEAD'], { cwd: root, encoding: 'utf8' }).trim()}`,
+        'Installed package consumer: passed',
+        `Installed example suites: ${fullExamples ? 'all' : values.suite?.join(', ') ?? 'deferred'}`,
+        '',
+      ].join('\n'), { flag: 'wx' });
     } catch (error) {
       rmSync(retained, { recursive: true, force: true });
       throw error;

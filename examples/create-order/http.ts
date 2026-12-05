@@ -1,6 +1,6 @@
 import { WorkflowRunError } from '@typicalday/owenflow';
 import { Hono } from 'hono';
-import { createOrder } from './workflow.ts';
+import { createOrder } from './create-order.ts';
 
 export const app = new Hono();
 
@@ -13,8 +13,8 @@ app.post('/orders', async (context) => {
   }
 
   try {
-    const { outputs } = await createOrder(request, context.req.raw.signal);
-    return context.json(outputs.receipt, outputs.receipt.accepted ? 201 : 409);
+    const receipt = await createOrder(request, { signal: context.req.raw.signal });
+    return context.json(receipt, receipt.accepted ? 201 : 409);
   } catch (error) {
     if (error instanceof WorkflowRunError && error.phase === 'input') {
       return context.json({ error: 'Invalid order request.' }, 400);

@@ -1,5 +1,4 @@
-import type { Step } from '@typicalday/owenflow/step-api';
-import { ArtifactDefinition } from '../../src/core/artifact.ts';
+import { ArtifactDefinition } from '@typicalday/owenflow/artifact';
 
 export interface MessageInput {
   message: string;
@@ -26,14 +25,3 @@ export const normalizedMessage = new ArtifactDefinition<NormalizedMessage>('mess
   required: ['message', 'words'],
   additionalProperties: false,
 });
-
-export const normalizeMessageStep = {
-  id: 'normalize-message',
-  inputs: { request: messageInput },
-  outputs: { result: normalizedMessage },
-};
-
-export type NormalizeMessageHandler = Step<
-  typeof normalizeMessageStep.inputs,
-  typeof normalizeMessageStep.outputs
->['run'];

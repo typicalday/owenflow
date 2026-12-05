@@ -1,29 +1,26 @@
-# Owenflow engineering charter
+# Engineering charter
 
-Owenflow makes a backend operation legible in three places: its approved graph says what can happen, a step contract says what one implementation owes, and a run trace says what happened to a particular invocation. A developer changing a normalizer should be able to edit and test that step without reading the HTTP adapter or learning the scheduler.
+A developer should be able to explain a request from its workflow, a single decision from its step, and a particular execution from its trace. The graph and its contracts are owned by the application designer. A coding agent receives a step's typed inputs, published outputs, refusal semantics, protected examples and an exact edit scope.
 
-## Who decides what
+## How a change crosses a boundary
 
-The application owner and a design collaborator define the graph and each step's semantics, input and output artifact roles, JSON Schemas, failure behavior, allowed capabilities, and independent acceptance cases. Step authors operate within that declaration. Framework maintainers own graph admission and execution. The acceptance authority controls the trusted check implementation and the approved task boundary. A candidate's own green CI report is only one piece of evidence.
+| Decision | Owner | Observable evidence |
+| --- | --- | --- |
+| Which value represents a business concept? | The domain or workflow that defines the artifact role, its meaning and portable JSON representation | Named contract, TypeScript vocabulary, JSON Schema, valid and invalid examples |
+| How is the value calculated? | One step | Private implementation, artifact fixtures, unit suite |
+| Who needs the value? | Each consuming workflow | Explicit producer and consumer bindings. One producer may supply several consumers. |
+| When can the work start? | The engine | Validated input occurrences, readiness, trace timings and output provenance |
+| Which checks run after an edit? | The protected verification inventory and changed files | Selected suites, reasons and deferred suites. Unknown impact requires broader verification. |
 
-Use named, versionable artifacts and explicit consumes/produces relationships as in Owenloop. Validate external data using a documented JSON Schema profile and the same worker-compatible validator family Owenloop uses. Hono is an HTTP integration. Ordinary step code should also work from CLI or any caller with the same artifact inputs. Every optional capability should earn its place through an actual use case and a verifiable contract.
+A workflow reuses a domain or application step by importing its public contract and entry point. A handler cannot reach into that step or call a parent utility. If two steps need the same rate, assemble the rate-producing step and wire its artifact to both. A private value used by only one step stays inside it. A changed rate can change a later business outcome while every consumer continues to honor its contract.
 
-## Foundation acceptance
+## Engineering requirements
 
-| Requirement | Evidence owed |
-|---|---|
-| Composition belongs to the designer | Reject missing producers, ambiguous producers, and cycles before invoking handlers. A step-only task cannot edit its own schema, graph, tests, or policy. |
-| Artifact boundaries are enforceable | Reject malformed requests and invalid step outputs. A failure while validating one output prevents partial publication and dependent execution. |
-| Execution is local and scoped | A branching flow overlaps independent steps, gates a join, and handles two concurrent calls independently. Show a conforming Owenloop graph and identify intentional differences. |
-| A low-context contributor can edit one unit | Provide a protected behavior contract with explicit example inputs, expected outputs, and refusals. Keep the legal implementation path short and exercise forbidden alternatives in tests. |
-| Observability is part of the contract | Explain readiness and final outcome using stable definition identities, invocation-local artifact occurrences, producer/consumer relationships, and elapsed time. Exercise concurrent requests and failures. Default trace metadata should omit user payloads. |
-| Verification can be selective and explainable | Declare what each suite covers, report the affected suites and reasons for selection, and select the full registered suite when change knowledge is insufficient. Re-executing work on a new artifact and retesting a module implementation are separate decisions. |
-| Transport and packaging are real | Run one operation from Hono and the CLI, execute a Workers-compatible integration test, and prove an external TypeScript consumer can run the locally packed core without adding a router. |
+- Reject missing producers, duplicate producers and cycles at graph admission. Validate inputs and the complete set of a step's outputs before publication.
+- Make the assigned edit scope and source boundaries executable checks. Keep reviewer-controlled fixtures, lint policy and suite inventory outside a step task.
+- Run selective tests by default. A private edit selects the owner's unit and the applicable whole-workflow acceptance suites. Preserve an explicit full mode and report when changes demand all suites.
+- Enforce isolated unit tests. Fixtures represent declared artifacts. A workflow acceptance case can execute all its steps without invoking each step's unit suite.
+- Keep request state in memory and scoped to its invocation. HTTP and CLI adapters call the same workflow. Trace producer and consumer occurrences without recording payloads by default.
+- Separate source-policy checks from a runtime security boundary. Current handlers run inside the host process. Executing code from an untrusted publisher requires separate isolation.
 
-## Later engineering decisions
-
-Signed independent module releases, production authority enforcement, sandboxed execution, and recoverable remote work each require a separate proof. A reference-only consumer may survive a change to image bytes while a pixel-derived consumer needs recomputation. Evidence reuse needs verified build, contract, fixture, dependency and policy identities. Start with explainable selection before promising safe reuse of stored verdicts. Compare a simple pinned module registry with Cordis on the same isolated workload before adopting a plugin lifecycle dependency.
-
-## Method
-
-Use pstack's feature silos, typed boundaries, invariant ledger, independent negative controls, and observable verification. Use the Owenloop delivery line for committed, attributed work, with clear receipts for local versus hosted runs. [Pstack project guide](https://github.com/typicalday/pstack-project-playbook/blob/fa05ccd8d3ccb803cd8cf6d4774fcda8efc3b597/docs/pstack-react-typescript-project-guide.md)
+JSON Schema, worker-compatible validation and standard TypeScript interfaces supply the contract vocabulary. Owenloop supplies the artifact-driven scheduling model. Pstack supplies the protected ownership, negative controls and independent verification practices. [Execution model](execution-model.md) · [Step isolation audit](step-isolation-audit.md) · [Pstack guide](https://github.com/typicalday/pstack-project-playbook/blob/fa05ccd8d3ccb803cd8cf6d4774fcda8efc3b597/docs/pstack-react-typescript-project-guide.md)

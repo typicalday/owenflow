@@ -6,10 +6,10 @@ The **Trusted PR scope decision** job classifies an open PR to `main` using the 
 | --- | --- |
 | PR named in a trusted `stepTasks` entry | The named author must modify exactly the assigned existing step, with the file remaining a regular, non-executable source file. Use a separate PR for platform changes. |
 | Exactly one modified path in `delegatedPaths` | The path must be a regular, non-executable file on the PR merge base and head. |
-| A wider change touching an existing `examples/<project>/steps/**/*.ts` file | Requires a fresh, explicit approval for the exact PR head from an independent trusted reviewer. Deletes, renames, and relocations use the original path when classifying scope. |
+| A wider change touching an existing `examples/**/steps/**/*.ts` file | Requires a fresh, explicit approval for the exact PR head from an independent trusted reviewer. Deletes, renames, and relocations use the original path when classifying scope. |
 | No designated task and no existing step touched | Goes through standard branch review. This includes first step additions and a standalone update to the scope policy. |
 
-Use a separate platform PR to introduce a new step and enroll its existing path for subsequent edits. Keep assignments and reviewer IDs in [the base policy](../.dev/pr-scope-policy.json). A task entry has the form `{ "pullRequest": 42, "authorId": 12345, "path": "examples/normalize-message/steps/normalize.ts" }`. Use the real PR number and immutable GitHub user ID. The decision starts applying when the policy is on the trusted base and the PR run uses that updated base. The normal one-file rule still applies to PRs without a task entry.
+Use a separate platform PR to introduce a new step and enroll its existing path for subsequent edits. Keep assignments and reviewer IDs in [the base policy](../.dev/pr-scope-policy.json). A task entry has the form `{ "pullRequest": 42, "authorId": 12345, "path": "examples/normalize-message/steps/normalize-message/run.ts" }`. Use the real PR number and immutable GitHub user ID. The decision starts applying when the policy is on the trusted base and the PR run uses that updated base. The normal one-file rule still applies to PRs without a task entry.
 
 The `platformApproverIds` list starts empty. Populate it through protected owner review before using the platform exception. The reviewer must submit an **Approve** review containing exactly `Owenflow platform scope approved for <full PR head SHA>` and must be distinct from the author. After approval, rerun the trusted job for that head. A dismissed or superseded review and an approval on another commit fail when the gate reevaluates. Retain GitHub’s required reviews and stale-approval controls to govern reviews between gate runs. Labels, PR descriptions, author-supplied configuration, and reviews from outside the allowlist cannot authorize widening.
 
@@ -24,3 +24,41 @@ A base or head change during evaluation, an incomplete GitHub file inventory, or
 Run the local decision fixtures with `node --test .dev/pr-scope.test.mjs`. The [local checkout guard](../.dev/check-step-scope.mjs) remains available to scope a developer or agent before opening a PR.
 
 GitHub documents event behavior, check eligibility, and the organization or enterprise required-workflow rule. [Pull request target security](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target) · [Required status check behavior](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks) · [Ruleset workflows](https://docs.github.com/en/enterprise-cloud@latest/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/troubleshooting-rules#troubleshooting-ruleset-workflows)
+
+## Verify an application
+
+The application owner enrolls the production handlers, their private source files, declarations, workflows, adapters, unit suites, and acceptance suites in `.owenflow-policy.json`. Start from the [order application's complete inventory](../examples/create-order/.owenflow-policy.json). Each workflow names the handlers it registers. A reusable domain step is owned once and may be registered in more than one workflow.
+
+Install the Owenflow package and TypeScript in the verification environment and run from the application root. Keep the CI installation and baseline under owner control.
+
+```sh
+owenflow-check --base "$approved_base_sha" --plan
+owenflow-check --base "$approved_base_sha"
+owenflow-check --full
+```
+
+The first command lints the application and explains the selection. The second runs it. The third lints and executes every suite. Use the installed binary through the application’s package scripts or its `node_modules/.bin` directory. A first checkout without a usable baseline needs full coverage. Keep pure units small by constructing input artifacts directly in the test. A suite that exercises a workflow belongs in its acceptance inventory.
+
+Use `owenflow-policy lint <application-root>` to inspect just the file structure, imports, declarations and registered composition. The validator checks the admitted TypeScript source patterns. The domain owner supplies acceptance examples for business meanings such as whether a delivery quote includes tax. The runtime separately validates artifact values at ingress and publication.
+
+## Check a delegated step in your application
+
+The package includes `owenflow-policy`. Run its application lint on every check. Use its Git scope check as well when delegating a one-file task. Install the pinned package and TypeScript `5.9.3` in a separate trusted tooling directory as development dependencies. The runtime and its dependency graph do not load TypeScript.
+
+The protected application inventory is `.owenflow-policy.json`. The following fragment shows the pair used by the Git scope check. The [order example](../examples/create-order/.owenflow-policy.json) contains the complete inventory for lint and verification.
+
+```json
+{
+  "steps": [{ "path": "steps/normalize-message/run.ts", "contract": "steps/normalize-message/contract.ts" }]
+}
+```
+
+The file-scope guard reads that inventory from the approved commit. Supply the full base SHA and the one exact path authorized for the task. Run the installed command from the trusted tools directory against a separate candidate checkout.
+
+```sh
+./node_modules/.bin/owenflow-policy "$candidate_checkout" "$approved_base_sha" steps/normalize-message/run.ts
+```
+
+The command compares committed, staged, unstaged, and untracked changes. It excludes untracked files in the checkout's root `node_modules/` and `dist/`. The handler may use named type-only imports from its declared contract and `@typicalday/owenflow/step-api`. Keep the graph, schema, fixtures, adapters, and policy inventory outside the delegated file. Run your app's trusted typecheck and acceptance tests separately. Use a reviewer-controlled checkout, Git setup, and tool installation, with the base and exact task path selected independently of the candidate. The command is a static check. Runtime isolation and hosted merge enforcement require their own controls.
+
+Business fields such as `reason` may be defined in an output object or read from an explicit input path such as `inputs.request.reason`. Keep those reads rooted in the handler's validated inputs. A step uses `signal.aborted` for cancellation and does not read `signal.reason`.

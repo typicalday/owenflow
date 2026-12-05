@@ -2,11 +2,13 @@
 
 The **Checks** workflow verifies the checkout SHA before it packs. The package check runs `npm pack` once, uses that tarball for the isolated runtime, TypeScript, policy, and create-order checks, and retains the same bytes after those checks pass. The artifact contains the `.tgz` and its `SHA256SUMS` file.
 
-Artifacts from `pull_request` and `merge_group` events are candidate test outputs. The SHA identifies the tested merge or merge-group checkout. Reviewers can download them to verify the package handoff, but they are ineligible for promotion. No workflow consumes them with release credentials.
+The artifact name includes the verification mode. A selective run demonstrates the suites listed for that change. Release promotion requires a full run on the intended merged commit on `main`. PR and merge-group artifacts are for review only.
 
-1. Open the **Checks** run triggered by the `push` of the approved, merged full commit SHA on `main`. Confirm all required checks passed, including the package and Workerd jobs, and select the intended run attempt.
-2. Download `owenflow-tested-package-push-<full-commit-sha>-<run-attempt>` from that run's **Artifacts** section. Extract the downloaded wrapper ZIP. Check that it contains the expected versioned `.tgz` and `SHA256SUMS`.
-3. In the extracted directory, run `sha256sum -c SHA256SUMS` on Linux or `shasum -a 256 -c SHA256SUMS` on macOS. Compare the reported hash with the **Test the packed package** job log. Promote those exact `.tgz` bytes through the separately approved release process.
+1. Locate the full **Checks** run for the approved commit on `main`. If the ordinary push ran selectively, dispatch **Checks** on that commit's current `main` ref with the full option and confirm the run used the intended SHA. Check the package and Workerd jobs.
+2. Retrieve `owenflow-tested-package-<event>-<full-commit-sha>-<run-attempt>-full`. Verify its event, ref, SHA and attempt against GitHub. Inspect the verification record alongside the tarball and `SHA256SUMS`.
+3. In the extracted directory, run `sha256sum -c SHA256SUMS` on Linux or `shasum -a 256 -c SHA256SUMS` on macOS. Compare the reported digest with the package check log. Promote those exact bytes through the separately approved release process.
+
+For RC artifacts generated before the verification-mode change, use the original run's full package and Workerd evidence and its original artifact name.
 
 The checksum covers the npm `.tgz` rather than the GitHub wrapper ZIP. Use the artifact from the verified run if a separate build has a different compressed hash. Node's gzip implementation can produce different compressed bytes for identical package contents.
 
@@ -14,7 +16,7 @@ During local verification, `npm run check:package` uses disposable files as usua
 
 ## Promote RC.3 to npm
 
-Confirm the release contribution has genuine signature coverage under the [Owenflow CLA](../CONTRIBUTING.md) before merge. A skipped CLA check does not demonstrate coverage. The authorized publisher verifies the exact version and checksum from the green `main` push, confirms publish access to the `@typicalday` scope, and completes any npm authentication or multi-factor prompt. A successful package check or npm dry run does not authorize a registry write.
+Confirm the release contribution has genuine signature coverage under the [Owenflow CLA](../CONTRIBUTING.md) before merge. A skipped CLA check does not demonstrate coverage. The authorized publisher verifies the exact version and checksum from the green full run on `main`, confirms publish access to the `@typicalday` scope, and completes any npm authentication or multi-factor prompt. A successful package check or npm dry run does not authorize a registry write.
 
 Once those prerequisites are met, run this from the verified artifact directory. This command publishes the existing tarball without rebuilding it and selects `next` explicitly.
 
@@ -32,3 +34,16 @@ published=$(npm view @typicalday/owenflow@0.1.0-rc.3 dist.integrity --registry h
 next=$(npm view @typicalday/owenflow@next version --registry https://registry.npmjs.org)
 test "$published" = "$expected" && test "$next" = '0.1.0-rc.3'
 ```
+
+## Release candidate notes
+
+### 0.1.0-rc.3
+
+The candidate is configured for public npm distribution on the `next` channel.
+
+### 0.1.0-rc.2
+
+- Added `owenflow-policy` for checking one delegated step in a separate application against its owner-approved Git baseline.
+- Added a three-step order example that joins independent quote and stock results and exposes the same operation through Hono and a CLI.
+- Corrected empty and duplicate `enum` handling and added a pinned audit of the supported JSON Schema profile.
+- Added an optional per-run live trace observer and kept private host error causes out of sibling step signals. The observer delivers events in process and has no hosted console exporter.

@@ -2,8 +2,11 @@ import { describeWorkflow } from '../core/index.ts';
 import type { ArtifactMap, CompiledWorkflow, WorkflowDescription } from '../core/index.ts';
 
 export type VerificationSubject =
+  | { readonly kind: 'workflow' }
   | { readonly kind: 'contract' | 'instance'; readonly artifact: string }
-  | { readonly kind: 'step' | 'integration'; readonly step: string }
+  | { readonly kind: 'step'; readonly step: string }
+  /** Existing integration claims cover the entire graph, including independent branches. */
+  | { readonly kind: 'integration'; readonly step: string }
   | { readonly kind: 'binding'; readonly step: string; readonly artifact: string };
 
 export interface VerificationSuite {
@@ -83,6 +86,8 @@ function validateSuites(
     if (subjects.length === 0) throw new TypeError(`Verification suite ${id} must declare a subject`);
     for (const subject of subjects) {
       switch (subject.kind) {
+        case 'workflow':
+          break;
         case 'contract':
         case 'instance':
           if (!artifacts.has(subject.artifact)) {
@@ -151,26 +156,6 @@ export function planVerification<Inputs extends ArtifactMap, Outputs extends Art
   const producer = new Map(graph.steps.flatMap(
     ({ id, outputs }) => outputs.map((artifact) => [artifact, id] as const),
   ));
-  const upstream = new Map<string, ReadonlySet<string>>();
-
-  function dependencies(stepId: string): ReadonlySet<string> {
-    const cached = upstream.get(stepId);
-    if (cached) return cached;
-    const found = new Set<string>();
-    const pending = [stepId];
-    while (pending.length > 0) {
-      const current = pending.pop()!;
-      if (found.has(current)) continue;
-      found.add(current);
-      for (const input of steps.get(current)!.inputs) {
-        const source = producer.get(input);
-        if (source !== undefined) pending.push(source);
-      }
-    }
-    upstream.set(stepId, found);
-    return found;
-  }
-
   function incident(stepId: string, artifact: string): boolean {
     const step = steps.get(stepId)!;
     return step.inputs.includes(artifact) || step.outputs.includes(artifact);
@@ -201,11 +186,9 @@ export function planVerification<Inputs extends ArtifactMap, Outputs extends Art
               return `Contract ${change.artifact} changed an input or output of ${subject.step}`;
             }
             return;
+          case 'workflow':
           case 'integration':
-            if ([...dependencies(subject.step)].some((id) => incident(id, change.artifact))) {
-              return `Contract ${change.artifact} changed the dependency graph of integration ${subject.step}`;
-            }
-            return;
+            return `Workflow validates the changed contract ${change.artifact}`;
         }
         return;
       case 'implementation':
@@ -218,11 +201,9 @@ export function planVerification<Inputs extends ArtifactMap, Outputs extends Art
               return `Implementation of ${change.step} changed an endpoint of the ${subject.step} <- ${subject.artifact} binding`;
             }
             return;
+          case 'workflow':
           case 'integration':
-            if (dependencies(subject.step).has(change.step)) {
-              return `Implementation of ${change.step} changed a dependency of integration ${subject.step}`;
-            }
-            return;
+            return `Workflow runs the changed step ${change.step}`;
           default:
             return;
         }

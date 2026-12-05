@@ -1,4 +1,4 @@
-import type { NormalizeMessageHandler } from '../contracts.ts';
+import type { NormalizeMessageHandler } from './contract.ts';
 
 export const normalize: NormalizeMessageHandler = ({ inputs }) => {
   const words = inputs.request.message.trim().split(/\s+/u);

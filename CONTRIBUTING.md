@@ -30,7 +30,7 @@ Owenflow.
 ## Making a change
 
 1. Fork the repository and branch off `main`.
-2. Make one focused change and run `npm ci --ignore-scripts` and `npm run check`.
+2. Make one focused change. Install with `npm ci --ignore-scripts` and run `npm run check`. The default selects tests by changed owner. Use `npm run check:full` for an exhaustive run. Both enforce the architecture lint.
 3. Open a pull request against `main` and follow the CLA instructions.
 
 ## Maintainer setup

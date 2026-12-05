@@ -12,7 +12,7 @@ const pullPath = `${repoPath}/pulls/14`;
 const base = 'a'.repeat(40);
 const head = 'b'.repeat(40);
 const mergeBase = 'c'.repeat(40);
-const step = 'examples/normalize-message/steps/normalize.ts';
+const step = 'examples/normalize-message/steps/normalize-message/run.ts';
 const reviewer = 20;
 const author = 10;
 const task = { pullRequest: 14, authorId: author, path: step };
@@ -97,6 +97,7 @@ test('ordinary platform edits and first step additions go to standard branch rev
 });
 
 for (const [name, files] of [
+  ['edit a reusable domain step', [{ filename: 'examples/orders/domain/shipping/steps/base-rate/run.ts', status: 'modified' }]],
   ['edit plus README', [edit, documentation]],
   ['edit plus candidate policy rewrite', [edit, { filename: '.dev/pr-scope-policy.json', status: 'modified' }]],
   ['rename outside the step directory', [{ filename: 'outside.ts', previous_filename: step, status: 'renamed' }]],

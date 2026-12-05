@@ -13,8 +13,28 @@
     "erasableSyntaxOnly": true,
     "rewriteRelativeImportExtensions": true,
     "skipLibCheck": true,
-    "types": ["node"]
+    "types": [
+      "node"
+    ],
+    "paths": {
+      "@typicalday/owenflow": [
+        "./src/core/index.ts"
+      ],
+      "@typicalday/owenflow/artifact": [
+        "./src/core/artifact.ts"
+      ],
+      "@typicalday/owenflow/step-api": [
+        "./src/core/step-api.ts"
+      ],
+      "@typicalday/owenflow/verification": [
+        "./src/verification/index.ts"
+      ]
+    }
   },
-  "include": ["src/**/*.ts", "test/**/*.ts", "scripts/**/*.ts", "examples/**/*.ts"],
-  "exclude": ["examples/create-order"]
+  "include": [
+    "src/**/*.ts",
+    "test/**/*.ts",
+    "scripts/**/*.ts",
+    "examples/**/*.ts"
+  ]
 }
