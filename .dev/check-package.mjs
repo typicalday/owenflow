@@ -188,15 +188,17 @@ console.log(JSON.stringify({ text, status: result.trace[1]?.status, selected: pl
     'install', '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock',
     tarball, `hono@${pkg.devDependencies.hono}`, `@types/node@${pkg.devDependencies['@types/node']}`,
   ], createOrder);
-  const orderSteps = ['price-order', 'allocate-stock', 'quote-delivery', 'total-order', 'decide-order'].map((step) => ({
-    path: `steps/${step}.ts`, contract: `contracts/${step}.ts`,
+  const orderSteps = ['read-order', 'price-order', 'allocate-stock', 'quote-delivery', 'total-order', 'decide-order'].map((step) => ({
+    path: `steps/${step}/run.ts`, contract: `steps/${step}/contract.ts`, test: `steps/${step}/run.test.ts`,
   }));
   const orderInventory = JSON.parse(readFileSync(join(createOrder, '.owenflow-policy.json'), 'utf8'));
-  assert.deepEqual(orderInventory.steps, orderSteps);
+  assert.deepEqual(orderInventory.steps, orderSteps.map(({ path, contract }) => ({ path, contract })));
+  const verifierFiles = ['verify.mjs', 'verification-suites.mjs', '.owenflow-policy.json'];
+  for (const file of verifierFiles) cpSync(join(createOrder, file), join(tools, file));
   const orderBase = commitFixture(createOrder, [
-    '.owenflow-policy.json', 'package.json', 'README.md', 'order.test.mjs', 'cli.ts', 'http.ts',
+    ...verifierFiles, 'package.json', 'README.md', 'order.test.mjs', 'cli.ts', 'http.ts',
     'interfaces.ts', 'schemas.ts', 'artifacts.ts', 'create-order.ts', 'workflow.ts',
-    ...orderSteps.flatMap(({ path, contract }) => [path, contract]),
+    ...orderSteps.flatMap(({ path, contract, test }) => [path, contract, test]),
   ]);
   for (const { path: step } of orderSteps) {
     const path = join(createOrder, step);
@@ -207,9 +209,28 @@ console.log(JSON.stringify({ text, status: result.trace[1]?.status, selected: pl
   }
   run(tsc, [
     '--module', 'NodeNext', '--target', 'ES2023', '--strict', '--types', 'node',
-    '--rewriteRelativeImportExtensions', '--outDir', 'dist', 'cli.ts', 'http.ts',
+    '--rewriteRelativeImportExtensions', '--outDir', 'dist', 'cli.ts', 'http.ts', ...orderSteps.map(({ test }) => test),
   ], createOrder, 'inherit');
-  run('--test', ['order.test.mjs'], createOrder, 'inherit');
+  const stripTypes = ['--experimental-strip-types'];
+  run('--disable-warning=ExperimentalWarning', [...stripTypes, 'verify.mjs'], createOrder, 'inherit');
+
+  const orderVerifier = [...stripTypes, 'verify.mjs', '--app', createOrder,
+    '--step', 'price-order', '--base', orderBase, '--policy', policy];
+  const pricePath = join(createOrder, 'steps/price-order/run.ts');
+  const priceSource = readFileSync(pricePath, 'utf8');
+  writeFileSync(pricePath, `// Delegated implementation candidate\n${priceSource}`);
+  const selected = run('--disable-warning=ExperimentalWarning', orderVerifier, tools);
+  assert.match(selected, /Verification mode: selective/u);
+  assert.deepEqual([...selected.matchAll(/^Run (\S+) —/gmu)].map(([, id]) => id), ['price-order-unit', 'order-acceptance']);
+  assert.match(selected, /Defer quote-delivery-unit/u);
+  writeFileSync(pricePath, priceSource);
+  const protectedTest = join(createOrder, 'steps/price-order/run.test.ts');
+  writeFileSync(protectedTest, `// Out-of-scope test edit\n${readFileSync(protectedTest, 'utf8')}`);
+  const protectedRefusal = spawnSync(process.execPath, orderVerifier, { cwd: tools, encoding: 'utf8' });
+  assert.equal(protectedRefusal.status, 1);
+  assert.match(protectedRefusal.stderr, /Out-of-scope paths:[\s\S]*steps\/price-order\/run\.test\.ts/u);
+  assert.doesNotMatch(protectedRefusal.stdout, /Verification mode/u);
+  console.log('Trusted order verification selected the pricing and integration suites and refused a test edit.');
 
   const testedBytes = readFileSync(tarball);
   assert.equal(sha256(testedBytes), testedDigest, 'The tarball changed during the package checks.');

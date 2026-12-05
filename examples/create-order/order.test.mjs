@@ -2,15 +2,18 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { createOrder } from './dist/create-order.js';
-import { app } from './dist/http.js';
+import { createOrder } from './create-order.ts';
+import { app } from './http.ts';
 
 const order = {
   orderId: 'order-private-first', sku: 'sample-notebook', quantity: 2,
   destination: 'metro', service: 'standard', maxTotalCents: 1100,
 };
 const receipt = { accepted: true, orderId: order.orderId, warehouse: 'central', totalCents: 1100 };
-const cli = fileURLToPath(new URL('./dist/cli.js', import.meta.url));
+const cli = [
+  '--disable-warning=ExperimentalWarning', '--experimental-strip-types',
+  fileURLToPath(new URL('./cli.ts', import.meta.url)),
+];
 
 function post(request) {
   return app.request('/orders', {
@@ -32,7 +35,7 @@ test('Hono and CLI agree on accepted orders and typed business refusals', async 
     const response = await post(input);
     assert.equal(response.status, httpStatus);
     assert.deepEqual(await response.json(), expected);
-    const command = spawnSync(process.execPath, [cli, JSON.stringify(input)], { encoding: 'utf8' });
+    const command = spawnSync(process.execPath, [...cli, JSON.stringify(input)], { encoding: 'utf8' });
     assert.equal(command.status, exitCode, command.stderr);
     assert.deepEqual(JSON.parse(command.stdout), expected);
   }
@@ -40,7 +43,7 @@ test('Hono and CLI agree on accepted orders and typed business refusals', async 
   const response = await post(invalid);
   assert.equal(response.status, 400);
   assert.deepEqual(await response.json(), { error: 'Invalid order request.' });
-  const command = spawnSync(process.execPath, [cli, JSON.stringify(invalid)], { encoding: 'utf8' });
+  const command = spawnSync(process.execPath, [...cli, JSON.stringify(invalid)], { encoding: 'utf8' });
   assert.equal(command.status, 2);
   assert.match(command.stderr, /Invalid order request/);
 });

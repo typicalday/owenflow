@@ -1,9 +1,10 @@
 {
   "steps": [
-    { "path": "steps/price-order.ts", "contract": "contracts/price-order.ts" },
-    { "path": "steps/allocate-stock.ts", "contract": "contracts/allocate-stock.ts" },
-    { "path": "steps/quote-delivery.ts", "contract": "contracts/quote-delivery.ts" },
-    { "path": "steps/total-order.ts", "contract": "contracts/total-order.ts" },
-    { "path": "steps/decide-order.ts", "contract": "contracts/decide-order.ts" }
+    { "path": "steps/read-order/run.ts", "contract": "steps/read-order/contract.ts" },
+    { "path": "steps/price-order/run.ts", "contract": "steps/price-order/contract.ts" },
+    { "path": "steps/allocate-stock/run.ts", "contract": "steps/allocate-stock/contract.ts" },
+    { "path": "steps/quote-delivery/run.ts", "contract": "steps/quote-delivery/contract.ts" },
+    { "path": "steps/total-order/run.ts", "contract": "steps/total-order/contract.ts" },
+    { "path": "steps/decide-order/run.ts", "contract": "steps/decide-order/contract.ts" }
   ]
 }
