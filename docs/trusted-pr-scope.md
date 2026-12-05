@@ -41,6 +41,14 @@ The first command lints the application and explains the selection. The second r
 
 Use `owenflow-policy lint <application-root>` to inspect just the file structure, imports, declarations and registered composition. The validator checks the admitted TypeScript source patterns. The domain owner supplies acceptance examples for business meanings such as whether a delivery quote includes tax. The runtime separately validates artifact values at ingress and publication.
 
+### Understand a dependency upgrade
+
+Run `owenflow-check --base "$approved_base_sha" --plan` on a change to `package-lock.json`. The CLI uses the application's npm v2 or v3 lockfile and the enrolled TypeScript sources on each side of the change. Step authors have no dependency file to maintain. The same report appears in ordinary verification and explicit full runs.
+
+For example, suppose a shipping step imports a carrier SDK through a private helper. The SDK uses one copy of a decimal library, while a refund step reaches a different copy. Upgrading only the carrier SDK's copy gives the reviewer a path from the shipping step to the changed package. The refund step's unchanged copy does not appear among the reported changes. Use `import type` for declarations that should have no runtime dependency.
+
+The report describes npm's locked package graph. A package can declare dependencies it uses only on some targets. Build plugins, the test runner, and application-wide runtime behavior can also affect suites outside a step. Read any coverage limitations alongside the paths. Every lockfile change still requires the full suite. Existing step import rules also apply, including when reviewing a proposed external import. A reported path grants no permission to use a library.
+
 ## Check a delegated step in your application
 
 The package includes `owenflow-policy`. Run its application lint on every check. Use its Git scope check as well when delegating a one-file task. Install the pinned package and TypeScript `5.9.3` in a separate trusted tooling directory as development dependencies. The runtime and its dependency graph do not load TypeScript.

@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { appendFileSync, existsSync, globSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { discoverTests, fullSuites, planChecks, reportPlan, runTests } from '../tools/check-selection.mjs';
+import { discoverTests, fullSuites, planChecks, reportPlan, reportStepDependencies, runTests } from '../tools/check-selection.mjs';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const [command, ...args] = process.argv.slice(2);
@@ -23,11 +23,13 @@ const workerdSuite = 'examples/normalize-message/normalize-message.test.ts';
 const independentPlatformTests = new Set([
   'test/typed-declarations.test.ts', 'test/workflow.test.ts', 'test/verification.test.ts',
   '.dev/check-selection.test.mjs', '.dev/pr-scope.test.mjs', '.dev/step-boundaries.test.mjs',
+  '.dev/npm-dependency-tree.test.mjs', '.dev/step-dependency-report.test.mjs',
 ]);
 
 try {
-  npm('run', 'lint:isolation');
   const plan = planChecks(root, { base: values.base, full: values.full, examples: true });
+  await reportStepDependencies(root, plan, { examples: true });
+  npm('run', 'lint:isolation');
   const repositoryTests = [...discoverTests(root, 'test'), ...discoverTests(root, '.dev')];
   const tests = plan.mode === 'full'
     ? [...new Set([
@@ -39,7 +41,9 @@ try {
     : plan.selected.map(({ file }) => file);
   if (plan.mode === 'selective') {
     for (const file of repositoryTests) {
-      if (independentPlatformTests.has(file)) {
+      const cliFixtureUnchanged = file === '.dev/step-dependency-cli.test.mjs' &&
+        !plan.changed.some((path) => path.startsWith('examples/normalize-message/'));
+      if (independentPlatformTests.has(file) || cliFixtureUnchanged) {
         plan.deferred.push(file);
       } else {
         tests.push(file);

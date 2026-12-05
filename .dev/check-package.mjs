@@ -70,7 +70,7 @@ try {
   assert.ok(files.has('README.md'), 'Missing README.md');
   assert.ok(files.has('LICENSE'), 'Missing LICENSE');
   for (const file of files) {
-    assert.match(file, /^(?:README\.md|LICENSE|package\.json|dist\/src\/(?:core|verification)\/.+\.(?:js|d\.ts)|tools\/(?:adapter-isolation|application-isolation|check|check-selection|declaration-isolation|test-isolation|policy|step-boundaries|step-scope)\.mjs)$/);
+    assert.match(file, /^(?:README\.md|LICENSE|package\.json|dist\/src\/(?:core|verification)\/.+\.(?:js|d\.ts)|tools\/(?:adapter-isolation|application-isolation|check|check-selection|declaration-isolation|npm-dependency-tree|test-isolation|policy|step-boundaries|step-dependency-report|step-scope)\.mjs)$/);
   }
   for (const target of Object.values(pkg.exports)) {
     assert.ok(files.has(target.types.slice(2)), `Missing declaration ${target.types}`);
@@ -81,6 +81,9 @@ try {
   assert.ok(files.has(pkg.bin['owenflow-policy']));
   assert.equal(pkg.bin['owenflow-check'], 'tools/check.mjs');
   assert.ok(files.has(pkg.bin['owenflow-check']));
+  for (const module of ['step-dependency-report', 'npm-dependency-tree']) {
+    assert.ok(files.has(`tools/${module}.mjs`), `Missing dependency reporting module ${module}`);
+  }
   writeFileSync(join(app, 'package.json'), JSON.stringify({ name: 'owenflow-package-check', private: true, type: 'module' }));
   writeFileSync(join(tools, 'package.json'), JSON.stringify({ name: 'trusted-owenflow-policy-check', private: true }));
   run(npm, [

@@ -6,13 +6,14 @@ const policyFilename = '.owenflow-policy.json';
 const examplePolicy = /^examples\/.+\/\.owenflow-policy\.json$/u;
 const pathPattern = /^(?:[a-zA-Z0-9_.-]+\/)*[a-zA-Z0-9_.-]+$/u;
 const entries = (output) => output.split('\0').filter(Boolean);
+const isNpmLockfile = (path) => posix.basename(path) === 'package-lock.json';
 const gitEnvironment = Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith('GIT_')));
 
-function git(root, ...args) {
+export function git(root, ...args) {
   return execFileSync('git', [
     '--no-replace-objects', '--literal-pathspecs', '-c', 'core.filemode=true',
     '-c', 'core.fsmonitor=false', ...args,
-  ], { cwd: root, env: gitEnvironment, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  ], { cwd: root, env: gitEnvironment, encoding: 'utf8', maxBuffer: 32 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
 }
 
 export function checkBaseline(root, requested) {
@@ -30,7 +31,7 @@ export function checkBaseline(root, requested) {
   throw new Error('No verification baseline is available. Supply --base with an approved Git revision.');
 }
 
-function gitCheckout(root) {
+export function gitCheckout(root) {
   return {
     treeRoot: git(root, 'rev-parse', '--show-toplevel').trimEnd(),
     prefix: git(root, 'rev-parse', '--show-prefix').replace(/\n$/u, ''),
@@ -164,6 +165,8 @@ export function planChecks(root, { base, full = false, examples = false } = {}) 
     return all(full ? 'Full verification explicitly requested' : `Cannot compare with the baseline: ${error.message}`);
   }
   if (full) return all('Full verification explicitly requested');
+  const changedLockfile = changed.find(isNpmLockfile);
+  if (changedLockfile) return all(`Changed path requires the full suite: ${changedLockfile}`);
 
   try {
     const { treeRoot } = gitCheckout(root);
@@ -239,6 +242,29 @@ export function reportPlan(plan, files) {
     for (const file of files) console.log(`Run ${file} — full verification`);
   }
   for (const file of plan.deferred) console.log(`Defer ${file}`);
+}
+
+// This diagnostic runs before lint so rejected changes can still be explained.
+// It never supplies suites to the test selector or authorizes an import.
+export async function reportStepDependencies(root, plan, { examples = false } = {}) {
+  if (!plan.changed?.some(isNpmLockfile)) return;
+  const line = (value) => JSON.stringify(String(value)).slice(1, -1);
+  console.log('Step dependency report (advisory)');
+  try {
+    const { buildStepDependencyReport } = await import('./step-dependency-report.mjs');
+    const report = buildStepDependencyReport(root, { baseline: plan.baseline, changed: plan.changed, examples });
+    for (const step of report.affectedSteps) {
+      console.log(`Affected step ${line(step.path)}`);
+      for (const reason of step.reasons) console.log(`  ${line(reason)}`);
+      for (const chain of step.before) console.log(`  Before: ${chain.map(line).join(' -> ')}`);
+      for (const chain of step.after) console.log(`  After: ${chain.map(line).join(' -> ')}`);
+    }
+    if (report.available && report.affectedSteps.length === 0) console.log('No confirmed step dependency changes.');
+    for (const limitation of report.limitations) console.log(`Coverage: ${line(limitation)}`);
+  } catch (error) {
+    console.log(`Coverage: Dependency comparison unavailable: ${line(error.message)}`);
+  }
+  console.log('Lockfile changes require full verification.');
 }
 
 export function runTests(root, files) {
