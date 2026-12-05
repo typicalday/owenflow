@@ -195,7 +195,8 @@ console.log(JSON.stringify({ text, status: result.trace[1]?.status, selected: pl
   assert.deepEqual(orderInventory.steps, orderSteps);
   const orderBase = commitFixture(createOrder, [
     '.owenflow-policy.json', 'package.json', 'README.md', 'order.test.mjs', 'cli.ts', 'http.ts',
-    'artifacts.ts', 'create-order.ts', 'workflow.ts', ...orderSteps.flatMap(({ path, contract }) => [path, contract]),
+    'interfaces.ts', 'schemas.ts', 'artifacts.ts', 'create-order.ts', 'workflow.ts',
+    ...orderSteps.flatMap(({ path, contract }) => [path, contract]),
   ]);
   for (const { path: step } of orderSteps) {
     const path = join(createOrder, step);

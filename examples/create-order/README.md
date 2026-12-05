@@ -58,11 +58,21 @@ requests with separate lineage.
 | File | Change |
 | --- | --- |
 | `workflow.ts` | Wire the five steps. Each step's contract and implementation has a direct import. |
-| `artifacts.ts` | Define shared payload types and schemas for named artifacts. |
+| `interfaces.ts` | Define the TypeScript types that step implementations read and return. |
+| `schemas.ts` | Define the runtime JSON Schemas, including numeric bounds and allowed values. |
+| `artifacts.ts` | Bind a business role to its TypeScript type and schema. |
 | `contracts/<step>.ts` | Declare one step's inputs, outputs, and handler type. |
 | `steps/<step>.ts` | Implement a decision against its matching contract. |
 | `create-order.ts` | Bind the request and sample fixtures for both adapters. |
 | `cli.ts`, `http.ts` | Decode requests and translate receipts into transport responses. |
+
+Read [`interfaces.ts`](interfaces.ts) for the data model and [`artifacts.ts`](artifacts.ts)
+for the roles available to step contracts. The delivery and total roles share
+the `Quote` type and use different cents bounds in [`schemas.ts`](schemas.ts).
+TypeScript checks code against the interface. Owenflow checks incoming and
+produced data against the schema and gives consumers an immutable value for the
+current run. Keep the type and schema aligned when changing a contract and
+exercise the accepted and rejected cases in the application tests.
 
 The owner controls the artifacts, contracts, graph, fixtures, and acceptance tests.
 A pricing-only task edits `steps/price-order.ts` and imports its handler type
