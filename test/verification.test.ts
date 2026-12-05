@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { compileWorkflow, defineArtifact, defineStep } from '../src/core/index.ts';
+import { compileWorkflow, defineArtifact, defineStep, runWorkflow } from '../src/core/index.ts';
 import type { JsonSchema } from '../src/core/index.ts';
 import { planVerification } from '../src/verification/index.ts';
 import type { VerificationChanges, VerificationSuite } from '../src/verification/index.ts';
@@ -53,6 +53,7 @@ const suites = [
   { id: 'join-right-binding', subjects: [{ kind: 'binding', step: 'join', artifact: 'right' }] },
   { id: 'join-integration', subjects: [{ kind: 'integration', step: 'join' }] },
   { id: 'unrelated-integration', subjects: [{ kind: 'integration', step: 'unrelated' }] },
+  { id: 'workflow-acceptance', subjects: [{ kind: 'workflow' }] },
   { id: 'left-instance', subjects: [{ kind: 'instance', artifact: 'left' }] },
 ] as const satisfies readonly VerificationSuite[];
 const baseline = { workflow, suites };
@@ -67,9 +68,9 @@ test('plans a contract change at producer, consumer, binding, and integration cl
   });
   assert.equal(plan.mode, 'selective');
   assert.deepEqual(plan.selected.map(({ id }) => id), [
-    'left-contract', 'left-unit', 'join-unit', 'join-left-binding', 'join-integration', 'left-instance',
+    'left-contract', 'left-unit', 'join-unit', 'join-left-binding', 'join-integration', 'unrelated-integration', 'workflow-acceptance', 'left-instance',
   ]);
-  assert.deepEqual(plan.deferred, ['right-unit', 'join-right-binding', 'unrelated-integration']);
+  assert.deepEqual(plan.deferred, ['right-unit', 'join-right-binding']);
   assert.deepEqual(plan.selected.find(({ id }) => id === 'join-left-binding')?.reasons, [
     'Contract left changed the input binding of join',
   ]);
@@ -104,13 +105,13 @@ test('falls back across graph and suite drift even with an otherwise complete in
   assert.deepEqual(suiteDrift.fallbackReasons, ['Verification suite declarations changed']);
 });
 
-test('follows the full upstream graph only for a declared integration claim', () => {
+test('selects whole workflow and legacy integration claims for any registered implementation change', () => {
   assert.deepEqual(selected({
     complete: true, changes: [{ kind: 'implementation', step: 'normalize' }],
-  }), ['join-integration']);
+  }), ['join-integration', 'unrelated-integration', 'workflow-acceptance']);
   assert.deepEqual(selected({
     complete: true, changes: [{ kind: 'implementation', step: 'left' }],
-  }), ['left-unit', 'join-left-binding', 'join-integration']);
+  }), ['left-unit', 'join-left-binding', 'join-integration', 'unrelated-integration', 'workflow-acceptance']);
 });
 
 test('distinguishes an artifact instance from its unchanged contract', () => {
@@ -184,4 +185,34 @@ test('rejects duplicate suite IDs and unrecognized declared evidence subjects', 
   ] as const) {
     assert.throws(() => planVerification(workflow, [{ id: 'bad', subjects: [subject] }], changes), error);
   }
+});
+
+test('an unexported side branch can fail the receipt workflow and selects its acceptance suite', async () => {
+  const graph = compileWorkflow({
+    inputs: { input },
+    steps: [
+      defineStep({
+        id: 'receipt', inputs: { input }, outputs: { result },
+        run: ({ inputs }) => ({ result: inputs.input }),
+      }),
+      defineStep({
+        id: 'review', inputs: { input }, outputs: { unrelated },
+        run: () => { throw new Error('review unavailable'); },
+      }),
+    ],
+    outputs: { result },
+  });
+  const claims = [
+    { id: 'receipt-unit', subjects: [{ kind: 'step', step: 'receipt' }] },
+    { id: 'review-unit', subjects: [{ kind: 'step', step: 'review' }] },
+    { id: 'order-acceptance', subjects: [{ kind: 'workflow' }] },
+    { id: 'existing-order-acceptance', subjects: [{ kind: 'integration', step: 'receipt' }] },
+  ] as const;
+  const plan = planVerification(graph, claims, {
+    baseline: { workflow: graph, suites: claims }, complete: true,
+    changes: [{ kind: 'implementation', step: 'review' }],
+  });
+  assert.deepEqual(plan.selected.map(({ id }) => id), ['review-unit', 'order-acceptance', 'existing-order-acceptance']);
+  assert.deepEqual(plan.deferred, ['receipt-unit']);
+  await assert.rejects(runWorkflow(graph, { inputs: { input: 42 } }), /step review failed/i);
 });
