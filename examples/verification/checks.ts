@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { runWorkflow } from '../../src/core/index.ts';
 import { planVerification } from '../../src/verification/index.ts';
 import type { VerificationSuite } from '../../src/verification/index.ts';
-import { buildImageWorkflow, rotateByMistake } from './workflow.ts';
+import type { ResizeImage } from './contract.ts';
+import { resizeTo } from './steps/resize-image.ts';
+import { buildImageWorkflow } from './workflow.ts';
 
 type ImageWorkflow = ReturnType<typeof buildImageWorkflow>;
 
@@ -51,10 +53,20 @@ export const checks: readonly RegisteredCheck[] = [
   },
 ];
 
+function rotatedByMistake(maxEdge: number): ResizeImage {
+  const fit = resizeTo(maxEdge);
+  return async (context) => {
+    const { plan } = await fit(context);
+    const orientation = plan.orientation === 'square' ? 'square'
+      : plan.orientation === 'portrait' ? 'landscape' : 'portrait';
+    return { plan: { width: plan.height, height: plan.width, orientation } };
+  };
+}
+
 export function verificationWalkthrough() {
   const previous = buildImageWorkflow(640);
   const current = buildImageWorkflow(320);
-  const rotated = buildImageWorkflow(320, rotateByMistake);
+  const rotated = buildImageWorkflow(320, rotatedByMistake(320));
   const contractChange = planVerification(current, checks, {
     baseline: { workflow: previous, suites: checks },
     complete: true,
