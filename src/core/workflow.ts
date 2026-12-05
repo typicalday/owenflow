@@ -233,7 +233,12 @@ function validatedPorts(ports: Ports, data: unknown, context: string): [string, 
 
 export async function runWorkflow<Inputs extends ArtifactMap, Outputs extends ArtifactMap>(
   workflow: CompiledWorkflow<Inputs, Outputs>,
-  request: { readonly inputs: unknown; readonly signal?: AbortSignal },
+  request: {
+    readonly inputs: unknown;
+    readonly signal?: AbortSignal;
+    /** Receive each frozen trace event as it is recorded. Observer failures do not stop the run. */
+    readonly onTrace?: (event: TraceEvent) => void | PromiseLike<void>;
+  },
 ): Promise<{
   readonly runId: string;
   readonly outputs: DeepReadonly<ArtifactValues<Outputs>>;
@@ -246,6 +251,7 @@ export async function runWorkflow<Inputs extends ArtifactMap, Outputs extends Ar
   const trace: TraceEvent[] = [];
   const states = new Map<string, TraceEvent>();
   const artifacts = new Map<string, unknown>();
+  const onTrace = request.onTrace;
 
   function describeArtifact(port: string, artifactName: string): TraceArtifact {
     const producer = graph.producers.get(artifactName);
@@ -259,7 +265,7 @@ export async function runWorkflow<Inputs extends ArtifactMap, Outputs extends Ar
     };
   }
 
-  function record(step: CompiledStep, status: TraceEvent["status"]): void {
+  function record(step: CompiledStep, status: TraceEvent["status"]): boolean {
     const elapsedMs = Math.max(trace.at(-1)?.elapsedMs ?? 0, performance.now() - startedAt);
     const previous = states.get(step.id);
     const event: TraceEvent = Object.freeze({
@@ -279,6 +285,14 @@ export async function runWorkflow<Inputs extends ArtifactMap, Outputs extends Ar
     });
     states.set(step.id, event);
     trace.push(event);
+    if (onTrace === undefined) return true;
+    try {
+      const completion = onTrace(event);
+      if (completion !== undefined) void Promise.resolve(completion).catch(ignoreObserverRejection);
+    } catch {
+      // Trace observers are separate from workflow execution.
+    }
+    return !controller.signal.aborted;
   }
 
   function traceSnapshot(): readonly TraceEvent[] {
@@ -314,10 +328,14 @@ export async function runWorkflow<Inputs extends ArtifactMap, Outputs extends Ar
 
   let rejectRun: (error: WorkflowRunError) => void;
   const stopped = new Promise<never>((_, reject) => { rejectRun = reject; });
-  function stop(phase: "step" | "aborted", message: string, cause: unknown): void {
-    if (controller.signal.aborted) return;
+  let stopping = false;
+  function stop(phase: "step" | "aborted", message: string, cause: unknown, failedStep?: CompiledStep): void {
+    if (stopping) return;
+    // A trace observer can abort while terminal events are being recorded.
+    stopping = true;
+    if (failedStep !== undefined) record(failedStep, "failed");
     const error = failure(phase, message, cause);
-    controller.abort(error);
+    controller.abort();
     rejectRun(error);
   }
   const onAbort = (): void => stop("aborted", "workflow aborted", request.signal?.reason);
@@ -327,8 +345,7 @@ export async function runWorkflow<Inputs extends ArtifactMap, Outputs extends Ar
   const pending = new Map<string, Promise<void>>();
   for (const step of graph.steps) {
     const completed = Promise.all(step.dependencies.map((id) => pending.get(id)!)).then(async () => {
-      if (controller.signal.aborted) return;
-      record(step, "started");
+      if (controller.signal.aborted || !record(step, "started")) return;
       try {
         const run = step.run as (context: {
           readonly inputs: Readonly<Record<string, unknown>>;
@@ -341,10 +358,8 @@ export async function runWorkflow<Inputs extends ArtifactMap, Outputs extends Ar
         for (const [name, value] of values) artifacts.set(name, value);
         record(step, "succeeded");
       } catch (cause) {
-        if (!controller.signal.aborted) {
-          record(step, "failed");
-          stop("step", `step ${step.id} failed`, cause);
-        }
+        if (controller.signal.aborted) return;
+        stop("step", `step ${step.id} failed`, cause, step);
       }
     });
     pending.set(step.id, completed);
@@ -361,3 +376,5 @@ export async function runWorkflow<Inputs extends ArtifactMap, Outputs extends Ar
     request.signal?.removeEventListener("abort", onAbort);
   }
 }
+
+function ignoreObserverRejection(): void {}

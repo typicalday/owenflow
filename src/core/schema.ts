@@ -32,7 +32,7 @@ const keywords: Record<string, Schema | boolean> = {
   __absolute_ref__: false,
   __absolute_recursive_ref__: false,
   type: { anyOf: [typeName, { type: "array", minItems: 1, uniqueItems: true, items: typeName }] },
-  enum: { type: "array", minItems: 1, uniqueItems: true },
+  enum: { type: "array" },
   allOf: schemaArray,
   anyOf: schemaArray,
   oneOf: schemaArray,

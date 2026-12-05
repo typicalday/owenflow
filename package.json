@@ -1,8 +1,11 @@
 {
   "name": "@typicalday/owenflow",
-  "version": "0.1.0",
-  "private": true,
+  "version": "0.1.0-rc.3",
   "license": "Apache-2.0",
+  "publishConfig": {
+    "access": "public",
+    "tag": "next"
+  },
   "homepage": "https://github.com/typicalday/owenflow#readme",
   "repository": {
     "type": "git",
@@ -22,8 +25,10 @@
     "check": "npm run typecheck && npm run check:boundaries && npm test && npm run build",
     "check:boundaries": "node .dev/check-step-boundaries.mjs && node --test .dev/step-boundaries.test.mjs",
     "example": "node --disable-warning=ExperimentalWarning --experimental-strip-types examples/normalize-message/cli.ts",
+    "bench:request": "node --disable-warning=ExperimentalWarning --experimental-strip-types .dev/bench-request.mjs",
     "prepack": "npm run build",
-    "check:package": "node .dev/check-package.mjs"
+    "check:package": "node .dev/check-package.mjs",
+    "check:schema-conformance": "node --disable-warning=ExperimentalWarning --experimental-strip-types .dev/check-schema-conformance.mjs"
   },
   "dependencies": {
     "@cfworker/json-schema": "4.1.7"
@@ -53,6 +58,10 @@
   },
   "files": [
     "dist/src/core",
-    "dist/src/verification"
-  ]
+    "dist/src/verification",
+    "tools/*.mjs"
+  ],
+  "bin": {
+    "owenflow-policy": "tools/policy.mjs"
+  }
 }

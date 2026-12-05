@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { compileWorkflow, defineArtifact, defineStep, describeWorkflow, runWorkflow, WorkflowRunError } from "../src/core/index.ts";
+import type { TraceEvent } from "../src/core/index.ts";
 
 const number = defineArtifact<number>("number", { type: "number" });
 const incremented = defineArtifact<number>("incremented", { type: "number" });
@@ -134,6 +135,25 @@ test("rejects malformed schemas during compilation even in unvisited branches", 
     const bad = defineArtifact("bad", schema as never);
     assert.throws(() => compileWorkflow({ inputs: { bad }, outputs: {}, steps: [] }), /artifact bad has an invalid schema/);
   }
+});
+
+test("admits an empty enumeration and rejects every instance", async () => {
+  const value = defineArtifact("value", { enum: [] });
+  const workflow = compileWorkflow({ inputs: { value }, outputs: { value }, steps: [] });
+  for (const instance of [null, false, 42, "foo", [], {}]) {
+    await assert.rejects(runWorkflow(workflow, { inputs: { value: instance } }),
+      (error) => error instanceof WorkflowRunError && error.phase === "input");
+  }
+});
+
+test("accepts repeated enum entries and still requires membership", async () => {
+  const value = defineArtifact("value", { enum: ["pending", "pending", { width: 160 }, { width: 160 }] });
+  const workflow = compileWorkflow({ inputs: { value }, outputs: { value }, steps: [] });
+  for (const member of ["pending", { width: 160 }]) {
+    assert.deepEqual((await runWorkflow(workflow, { inputs: { value: member } })).outputs, { value: member });
+  }
+  await assert.rejects(runWorkflow(workflow, { inputs: { value: { width: 320 } } }),
+    (error) => error instanceof WorkflowRunError && error.phase === "input");
 });
 
 test("supports local references, including recursion that descends into the value", async () => {
@@ -295,11 +315,12 @@ test("starts a dependent step when it is ready while an unrelated step remains p
 
 test("cancels running steps and never invokes unready steps", async () => {
   const controller = new AbortController();
+  let handlerReason: unknown;
   const blocked = defineStep({
     ...increment,
     run: async ({ signal }) => {
       controller.abort("request ended");
-      assert.ok(signal.aborted);
+      handlerReason = signal.reason;
       return new Promise<never>(() => {});
     },
   });
@@ -320,6 +341,9 @@ test("cancels running steps and never invokes unready steps", async () => {
     assert.ok(!JSON.stringify(error.trace).includes("request ended"));
     return true;
   });
+  assert.ok(handlerReason instanceof DOMException);
+  assert.equal(handlerReason.name, "AbortError");
+  assert.ok(!handlerReason.message.includes("request ended"));
 });
 
 test("trace omits payloads and exception text while preserving failed and skipped timing", async () => {
@@ -336,7 +360,11 @@ test("trace omits payloads and exception text while preserving failed and skippe
     inputs: { text },
     steps: [failed, double],
   });
-  await assert.rejects(runWorkflow(workflow, { inputs: { text: secretInput } }), (error) => {
+  const observed: TraceEvent[] = [];
+  await assert.rejects(runWorkflow(workflow, {
+    inputs: { text: secretInput },
+    onTrace(event) { observed.push(event); },
+  }), (error) => {
     assert.ok(error instanceof WorkflowRunError);
     const [started, stopped, skipped] = error.trace;
     assert.ok(error.trace.every(({ runId }) => runId === error.runId));
@@ -351,6 +379,8 @@ test("trace omits payloads and exception text while preserving failed and skippe
     assert.deepEqual(skipped!.outputs, []);
     const serialized = JSON.stringify(error.trace);
     assert.ok(!serialized.includes(secretInput) && !serialized.includes(secretFailure));
+    assert.equal(observed.length, error.trace.length);
+    observed.forEach((event, index) => assert.strictEqual(event, error.trace[index]));
     return true;
   });
 });
@@ -372,4 +402,150 @@ test("keeps input validation details in the error cause", async () => {
       return true;
     });
   }
+});
+
+test("delivers the final trace events live and keeps observers local to their invocation", { timeout: 2000 }, async () => {
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => { release = resolve; });
+  let firstStarted!: () => void;
+  const started = new Promise<void>((resolve) => { firstStarted = resolve; });
+  const waitForRelease = defineStep({
+    ...increment,
+    run: async ({ inputs }) => {
+      if (inputs.value === 2) await held;
+      return { result: inputs.value + 1 };
+    },
+  });
+  const workflow = compileWorkflow({ ...definition, steps: [waitForRelease, double] });
+  const firstEvents: TraceEvent[] = [];
+  const secondEvents: TraceEvent[] = [];
+  const firstRun = runWorkflow(workflow, {
+    inputs: { initial: 2 },
+    onTrace(event) {
+      firstEvents.push(event);
+      firstStarted();
+    },
+  });
+  const secondRun = runWorkflow(workflow, {
+    inputs: { initial: 9 },
+    onTrace(event) { secondEvents.push(event); },
+  });
+
+  const second = await secondRun;
+  await started;
+  assert.deepEqual(firstEvents.map(({ status }) => status), ["started"]);
+  assert.equal(second.outputs.result, 20);
+  release();
+  const first = await firstRun;
+  assert.equal(first.outputs.result, 6);
+  assert.notEqual(first.runId, second.runId);
+  for (const [run, observed] of [[first, firstEvents], [second, secondEvents]] as const) {
+    assert.equal(observed.length, run.trace.length);
+    observed.forEach((event, index) => {
+      assert.strictEqual(event, run.trace[index]);
+      assert.equal(event.runId, run.runId);
+      assert.ok(Object.isFrozen(event) && Object.isFrozen(event.inputs) && Object.isFrozen(event.outputs));
+    });
+  }
+});
+
+test("does not await or propagate observer failures", { timeout: 2000 }, async () => {
+  const workflow = compileWorkflow(definition);
+  const seen: string[] = [];
+  const result = await runWorkflow(workflow, {
+    inputs: { initial: 5 },
+    onTrace({ stepId, status }) {
+      seen.push(`${stepId}:${status}`);
+      if (stepId === "double") return new Promise<void>(() => {});
+      if (status === "started") throw new Error("observer threw");
+      return Promise.reject(new Error("observer rejected"));
+    },
+  });
+  assert.equal(result.outputs.result, 12);
+  assert.deepEqual(seen, ["increment:started", "increment:succeeded", "double:started", "double:succeeded"]);
+});
+
+test("observer cancellation during start prevents handler entry", async () => {
+  const cancel = new AbortController();
+  const seen: TraceEvent[] = [];
+  let calls = 0;
+  const unused = defineStep({ ...increment, run: () => { calls++; return { result: 2 }; } });
+  const workflow = compileWorkflow({ ...definition, steps: [unused, double] });
+  await assert.rejects(runWorkflow(workflow, {
+    inputs: { initial: 1 },
+    signal: cancel.signal,
+    onTrace(event) {
+      seen.push(event);
+      if (event.status === "started") cancel.abort("private cancellation reason");
+    },
+  }), (error) => {
+    assert.ok(error instanceof WorkflowRunError);
+    assert.equal(error.phase, "aborted");
+    assert.deepEqual(seen.map(({ status }) => status), ["started", "cancelled", "skipped"]);
+    assert.equal(seen.length, error.trace.length);
+    seen.forEach((event, index) => assert.strictEqual(event, error.trace[index]));
+    assert.ok(!JSON.stringify(seen).includes("private cancellation reason"));
+    return true;
+  });
+  assert.equal(calls, 0);
+});
+
+test("live observation preserves a step failure when its notification cancels the request", async () => {
+  const cancel = new AbortController();
+  const seen: TraceEvent[] = [];
+  let siblingReason: unknown;
+  const sibling = defineStep({
+    id: "sibling",
+    inputs: {},
+    outputs: {},
+    run: ({ signal }) => new Promise<Record<string, never>>((resolve) => {
+      signal.addEventListener("abort", () => {
+        siblingReason = signal.reason;
+        resolve({});
+      }, { once: true });
+    }),
+  });
+  const failed = defineStep({ ...increment, run: () => { throw new Error("private handler error"); } });
+  const workflow = compileWorkflow({ ...definition, steps: [sibling, failed, double] });
+  await assert.rejects(runWorkflow(workflow, {
+    inputs: { initial: 2 },
+    signal: cancel.signal,
+    onTrace(event) {
+      seen.push(event);
+      if (event.status === "failed") cancel.abort("private cancellation reason");
+    },
+  }), (error) => {
+    assert.ok(error instanceof WorkflowRunError);
+    assert.equal(error.phase, "step");
+    assert.ok(error.cause instanceof Error && error.cause.message === "private handler error");
+    assert.deepEqual(seen.map(({ status }) => status), ["started", "started", "failed", "cancelled", "skipped"]);
+    assert.equal(seen.length, error.trace.length);
+    seen.forEach((event, index) => assert.strictEqual(event, error.trace[index]));
+    assert.ok(!JSON.stringify(seen).includes("private"));
+    return true;
+  });
+  assert.ok(siblingReason instanceof DOMException);
+  assert.equal(siblingReason.name, "AbortError");
+  assert.ok(!siblingReason.message.includes("private"));
+});
+
+test("delivers only skipped events on input refusal, even if the observer aborts", async () => {
+  const cancel = new AbortController();
+  const seen: TraceEvent[] = [];
+  await assert.rejects(runWorkflow(compileWorkflow(definition), {
+    inputs: { initial: 1, privateFieldName: "private input" },
+    signal: cancel.signal,
+    onTrace(event) {
+      seen.push(event);
+      cancel.abort("private cancellation reason");
+    },
+  }), (error) => {
+    assert.ok(error instanceof WorkflowRunError);
+    assert.equal(error.phase, "input");
+    assert.deepEqual(seen.map(({ status }) => status), ["skipped", "skipped"]);
+    assert.equal(seen.length, error.trace.length);
+    seen.forEach((event, index) => assert.strictEqual(event, error.trace[index]));
+    assert.ok(!JSON.stringify(seen).includes("private"));
+    return true;
+  });
 });

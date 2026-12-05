@@ -37,6 +37,14 @@ function fixture(t, stepSource) {
   return root;
 }
 
+test('accepts business reason values from validated input paths and output literals', (t) => {
+  const direct = 'export const normalize = ({ inputs: data }) => ({ reason: data.request.reason });';
+  const destructured = 'export const normalize = (context) => { const { reason } = context.inputs.request; return { reason }; };';
+  for (const source of [direct, destructured]) {
+    assert.deepEqual(checkStepBoundaries(fixture(t, source)), []);
+  }
+});
+
 function withStatement(statement) {
   return `export const normalize = () => { ${statement} };`;
 }
@@ -63,6 +71,9 @@ const rejected = [
   ['timer', withStatement('setTimeout(() => {}, 0);'), /ambient name setTimeout/],
   ['abort timer', withStatement('return AbortSignal.timeout(10);'), /ambient name AbortSignal/],
   ['abort reason', 'export const normalize = ({ signal }) => signal.reason;', /Member reason/],
+  ['destructured abort reason', 'export const normalize = ({ signal }) => { const { reason } = signal; return reason; };', /Member reason/],
+  ['aliased abort reason', 'export const normalize = (context) => { const signal = context.signal; return signal.reason; };', /Member reason/],
+  ['reassigned context path', 'export const normalize = (context) => { context = {}; return context.inputs.request.reason; };', /input binding unchanged/],
   ['evaluation', withStatement('return eval("1");'), /ambient name eval/],
   ['function constructor', withStatement('return new Function("return 1");'), /ambient name Function/],
   ['constructor escape', withStatement('return (() => {}).constructor;'), /Member constructor/],

@@ -1,0 +1,7 @@
+{
+  "steps": [
+    { "path": "steps/quote-order.ts", "contract": "contract.ts" },
+    { "path": "steps/check-stock.ts", "contract": "contract.ts" },
+    { "path": "steps/create-receipt.ts", "contract": "contract.ts" }
+  ]
+}
