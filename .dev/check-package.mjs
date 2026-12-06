@@ -69,10 +69,22 @@ try {
   assert.deepEqual(manifest.dependencies, pkg.dependencies);
   assert.ok(files.has('README.md'), 'Missing README.md');
   assert.ok(files.has('LICENSE'), 'Missing LICENSE');
+  const recordingFiles = [
+    'adapters/filesystem/store.mjs', 'adapters/filesystem/store.d.mts',
+    'tools/inspector/cli.mjs', 'tools/inspector/server.mjs', 'tools/inspector/index.html',
+    'tools/inspector/style.css', 'tools/inspector/app.mjs', 'dist/src/recording/invocation-record.schema.json',
+    'tools/inspector/graph.mjs', 'tools/inspector/record.mjs', 'tools/inspector/ui.mjs',
+  ];
+  for (const path of recordingFiles) assert.ok(files.has(path), `Missing recording package file ${path}`);
   for (const file of files) {
-    assert.match(file, /^(?:README\.md|LICENSE|package\.json|dist\/src\/(?:core|verification)\/.+\.(?:js|d\.ts)|tools\/(?:adapter-isolation|application-isolation|check|check-selection|declaration-isolation|npm-dependency-tree|test-isolation|policy|step-boundaries|step-dependency-report|step-scope)\.mjs)$/);
+    if (recordingFiles.includes(file)) continue;
+    assert.match(file, /^(?:README\.md|LICENSE|package\.json|dist\/src\/(?:core|recording|adapters\/r2|verification)\/.+\.(?:js|d\.ts)|tools\/(?:adapter-isolation|application-isolation|check|check-selection|declaration-isolation|npm-dependency-tree|test-isolation|policy|step-boundaries|step-dependency-report|step-scope)\.mjs)$/);
   }
   for (const target of Object.values(pkg.exports)) {
+    if (typeof target === 'string') {
+      assert.ok(files.has(target.slice(2)), `Missing exported file ${target}`);
+      continue;
+    }
     assert.ok(files.has(target.types.slice(2)), `Missing declaration ${target.types}`);
     assert.ok(files.has(target.default.slice(2)), `Missing module ${target.default}`);
   }
@@ -81,6 +93,7 @@ try {
   assert.ok(files.has(pkg.bin['owenflow-policy']));
   assert.equal(pkg.bin['owenflow-check'], 'tools/check.mjs');
   assert.ok(files.has(pkg.bin['owenflow-check']));
+  assert.equal(pkg.bin['owenflow-inspect'], 'tools/inspector/cli.mjs');
   for (const module of ['step-dependency-report', 'npm-dependency-tree']) {
     assert.ok(files.has(`tools/${module}.mjs`), `Missing dependency reporting module ${module}`);
   }
@@ -96,6 +109,13 @@ try {
   for (const dependency of ['hono', 'typescript']) {
     assert.ok(!existsSync(join(app, 'node_modules', dependency)));
   }
+  const inspectorHelp = run(join(app, 'node_modules/.bin/owenflow-inspect'), ['--help'], app);
+  assert.match(inspectorHelp, /owenflow-inspect/);
+  // Resolve the consumer's imports from its clean install and keep any recording outside the scope-check fixture.
+  const installedProbe = join(app, 'recording-consumer.mjs');
+  cpSync(join(root, '.dev/fixtures/recording-consumer.mjs'), installedProbe);
+  run(installedProbe, [], scratch);
+  rmSync(installedProbe);
   run(npm, [
     'install', '--save-dev', '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock',
     tarball, 'typescript@5.9.3',

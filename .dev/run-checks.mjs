@@ -24,6 +24,7 @@ const independentPlatformTests = new Set([
   'test/typed-declarations.test.ts', 'test/workflow.test.ts', 'test/verification.test.ts',
   '.dev/check-selection.test.mjs', '.dev/pr-scope.test.mjs', '.dev/step-boundaries.test.mjs',
   '.dev/npm-dependency-tree.test.mjs', '.dev/step-dependency-report.test.mjs',
+  'test/recording.test.ts', 'test/r2-recording.test.ts', '.dev/runtime-boundaries.test.mjs',
 ]);
 
 try {

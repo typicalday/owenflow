@@ -1,7 +1,9 @@
 import type { Validator } from "@cfworker/json-schema";
+import type { InvocationRecorder } from "../recording/model.ts";
 import type { ArtifactMap, ArtifactValues, DeepReadonly, JsonSchema } from "./artifact.ts";
 import type { DeclarationKind } from "./declaration.ts";
 import { dataEntries, snapshotJson } from "./json.ts";
+import { recordingHooks } from "./recording-hook.ts";
 import { compileSchema, validateArtifact } from "./schema.ts";
 import type { ArtifactSource, TraceArtifact, TraceEvent } from "./trace.ts";
 
@@ -236,6 +238,8 @@ export async function runWorkflow<Inputs extends ArtifactMap, Outputs extends Ar
   request: {
     readonly inputs: unknown;
     readonly signal?: AbortSignal;
+    /** Attach a recorder created for this compiled workflow and invocation. */
+    readonly recording?: InvocationRecorder;
     /** Receive each frozen trace event as it is recorded. Observer failures do not stop the run. */
     readonly onTrace?: (event: TraceEvent) => void | PromiseLike<void>;
   },
@@ -247,6 +251,11 @@ export async function runWorkflow<Inputs extends ArtifactMap, Outputs extends Ar
   const startedAt = performance.now();
   const graph = getGraph(workflow);
   const runId = crypto.randomUUID();
+  const recording = request.recording === undefined ? undefined : recordingHooks.get(request.recording);
+  if (request.recording !== undefined && recording === undefined) {
+    throw new TypeError("expected an invocation recorder");
+  }
+  recording?.start(workflow, runId);
   const controller = new AbortController();
   const trace: TraceEvent[] = [];
   const states = new Map<string, TraceEvent>();
@@ -285,6 +294,10 @@ export async function runWorkflow<Inputs extends ArtifactMap, Outputs extends Ar
     });
     states.set(step.id, event);
     trace.push(event);
+    if (recording !== undefined) {
+      if (status === "succeeded") recording.commit(event.outputs, artifacts);
+      recording.step(event);
+    }
     if (onTrace === undefined) return true;
     try {
       const completion = onTrace(event);
@@ -305,6 +318,7 @@ export async function runWorkflow<Inputs extends ArtifactMap, Outputs extends Ar
       if (status === "started") record(step, "cancelled");
       if (status === undefined) record(step, "skipped");
     }
+    recording?.end(phase);
     return new WorkflowRunError(phase, message, runId, traceSnapshot(), cause);
   }
 
@@ -318,6 +332,10 @@ export async function runWorkflow<Inputs extends ArtifactMap, Outputs extends Ar
     }
   } catch (cause) {
     throw failure("input", "invalid workflow inputs", cause);
+  }
+
+  if (recording !== undefined) {
+    recording.commit(Object.entries(graph.inputs).map(([port, { name }]) => describeArtifact(port, name)), artifacts);
   }
 
   function readPorts(ports: Ports): Readonly<Record<string, unknown>> {
@@ -367,6 +385,7 @@ export async function runWorkflow<Inputs extends ArtifactMap, Outputs extends Ar
 
   try {
     await Promise.race([stopped, Promise.all(pending.values())]);
+    recording?.end("succeeded");
     return Object.freeze({
       runId,
       outputs: readPorts(graph.outputs) as DeepReadonly<ArtifactValues<Outputs>>,

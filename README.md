@@ -36,6 +36,10 @@ flowchart LR
 
 Compare the [order graph](examples/create-order/workflows/order/workflow.ts) with the [delivery-check graph](examples/create-order/workflows/delivery-check/workflow.ts) to see the same domain step in two compositions. See the [order application](examples/create-order/README.md) for the complete bindings, sample receipt, and Hono route. Use Node.js 22.13 or later.
 
+## Inspect a run
+
+To open a real invocation in a browser, see [Inspect a local order](docs/recording.md). Follow an HTTP 409 from its receipt to the two artifacts holding the calculated total and the customer's purchase limit.
+
 ## Change one decision
 
 A step has a protected contract, a private implementation, and unit tests that supply input artifacts. Business logic and constants stay with that step. If several steps need a result, their workflows register the producer and bind its artifact. Workflow code assembles steps. Handler code cannot import another handler or a parent workflow's logic.

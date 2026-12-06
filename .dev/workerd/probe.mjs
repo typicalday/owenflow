@@ -35,5 +35,35 @@ export default {
       }
       console.log(`POST /normalize, ${name}: HTTP ${status}`);
     }
+
+    const order = {
+      orderId: 'worker-private-id', sku: 'sample-notebook', quantity: 2,
+      destination: 'metro', service: 'standard', maxTotalCents: 1100,
+    };
+    const response = await APP.fetch('https://owenflow.test/record-order', { method: 'POST', body: JSON.stringify(order) });
+    const receipt = await response.json();
+    const id = response.headers.get('x-owenflow-invocation-id');
+    if (response.status !== 201 || receipt.orderId !== order.orderId || receipt.totalCents !== 1100 || !id) {
+      throw new Error('Invalid Worker order response');
+    }
+    const recorded = await APP.fetch(`https://owenflow.test/test-records/${id}`);
+    if (!recorded.ok) throw new Error('Worker did not store the recording');
+    const serialized = await recorded.text();
+    if (serialized.includes(order.orderId) || serialized.includes(order.sku)) throw new Error('Recording contains private values');
+    const record = JSON.parse(serialized);
+    const committed = record.events.flatMap(({ artifacts }) => artifacts ?? []);
+    const artifact = committed.find(({ artifactName }) => artifactName === 'order.receipt');
+    const [output, ...otherOutputs] = record.outcome.outputs;
+    const correlated = record.invocationId === id && record.runId && record.workflowRevision === 'workerd-smoke';
+    const transport = record.outcome.transport;
+    const successful = record.outcome.status === 'succeeded' && transport.kind === 'http' && transport.status === response.status;
+    const receiptOnly = otherOutputs.length === 0 && output.port === 'receipt' && output.transport === 'body';
+    const captured = artifact?.capture.status === 'captured' && artifact.capture.value.accepted === true &&
+      artifact.capture.value.totalCents === receipt.totalCents &&
+      JSON.stringify(artifact.capture.fields) === '["accepted","totalCents"]';
+    if (!correlated || !successful || !receiptOnly || output.artifactId !== artifact?.artifactId || !captured) {
+      throw new Error('Worker recording did not bind the HTTP response to the captured receipt');
+    }
+    console.log('POST /record-order: HTTP 201 with a correlated receipt stored through the R2 test binding');
   },
 };

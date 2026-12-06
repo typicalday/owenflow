@@ -25,9 +25,11 @@
     "test:all": "node .dev/run-checks.mjs test --full",
     "check": "node .dev/run-checks.mjs check",
     "check:full": "node .dev/run-checks.mjs check --full",
-    "lint:isolation": "node .dev/check-step-boundaries.mjs",
+    "lint:isolation": "node .dev/check-step-boundaries.mjs && node .dev/runtime-boundaries.mjs",
     "check:boundaries": "npm run lint:isolation && node --test .dev/step-boundaries.test.mjs",
     "example": "node --disable-warning=ExperimentalWarning --experimental-strip-types examples/normalize-message/cli.ts",
+    "inspect:order": "node --disable-warning=ExperimentalWarning --experimental-strip-types hosts/create-order/main.mjs",
+    "inspect": "node tools/inspector/cli.mjs",
     "bench:request": "node --disable-warning=ExperimentalWarning --experimental-strip-types .dev/bench-request.mjs",
     "prepack": "npm run build",
     "check:package": "node .dev/check-package.mjs",
@@ -54,6 +56,23 @@
       "types": "./dist/src/core/step-api.d.ts",
       "default": "./dist/src/core/step-api.js"
     },
+    "./recording": {
+      "types": "./dist/src/recording/index.d.ts",
+      "default": "./dist/src/recording/index.js"
+    },
+    "./recording/format": {
+      "types": "./dist/src/recording/format.d.ts",
+      "default": "./dist/src/recording/format.js"
+    },
+    "./recording/invocation-record.schema.json": "./dist/src/recording/invocation-record.schema.json",
+    "./adapters/filesystem": {
+      "types": "./adapters/filesystem/store.d.mts",
+      "default": "./adapters/filesystem/store.mjs"
+    },
+    "./adapters/r2": {
+      "types": "./dist/src/adapters/r2/index.d.ts",
+      "default": "./dist/src/adapters/r2/index.js"
+    },
     "./verification": {
       "types": "./dist/src/verification/index.d.ts",
       "default": "./dist/src/verification/index.js"
@@ -61,11 +80,16 @@
   },
   "files": [
     "dist/src/core",
+    "dist/src/recording",
+    "dist/src/adapters/r2",
+    "adapters/filesystem",
+    "tools/inspector",
     "dist/src/verification",
     "tools/*.mjs"
   ],
   "bin": {
     "owenflow-policy": "tools/policy.mjs",
-    "owenflow-check": "tools/check.mjs"
+    "owenflow-check": "tools/check.mjs",
+    "owenflow-inspect": "tools/inspector/cli.mjs"
   }
 }

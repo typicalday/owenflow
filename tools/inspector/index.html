@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Owenflow Run Inspector</title>
+  <link rel="stylesheet" href="/style.css">
+  <script type="module" src="/app.mjs"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="brand-mark" aria-hidden="true"></span><strong>Owenflow</strong><span class="brand-divider"></span><span>Run Inspector</span></div>
+    <span class="local"><span class="dot"></span>Local recordings</span>
+  </header>
+  <main class="shell">
+    <aside class="library" aria-labelledby="runs-heading">
+      <div class="section-title"><h2 id="runs-heading">Invocations</h2><button id="refresh" type="button" class="quiet">Refresh</button></div>
+      <form id="open-form">
+        <label for="run-id">Open by invocation ID</label>
+        <div class="open"><input id="run-id" name="run" spellcheck="false" autocomplete="off" required placeholder="Invocation UUID"><button type="submit" class="primary">Open</button></div>
+      </form>
+      <div id="recording-list" class="run-list" aria-live="polite"><p class="muted">Loading recordings…</p></div>
+    </aside>
+    <section id="main-view" class="workspace" aria-live="polite"><p class="muted">Loading recordings…</p></section>
+  </main>
+</body>
+</html>
