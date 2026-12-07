@@ -308,6 +308,60 @@ test('application linter accepts owned helpers, shared declarations, isolated un
   assert.deepEqual(lintApplication(root), []);
 });
 
+test('application linter enforces host enrollment and the approved host imports', (t) => {
+  const { root, files } = appFixture(t);
+  const approval = structuredClone(manifest);
+  approval.isolation.hosts = [{
+    path: 'hosts/http.ts',
+    imports: ['../run.ts', '../steps/domain/run.ts'],
+    typeImports: ['@typicalday/owenflow/recording'],
+  }];
+  const host = `
+    import { run } from '../run.ts';
+    import type { InvocationOutcome } from '@typicalday/owenflow/recording';
+    export const execute = run;
+  `;
+  write(root, 'hosts/http.ts', host);
+  assert.match(lintApplication(root).join('\n'), /hosts\/http\.ts: unclassified executable source/u);
+  assert.deepEqual(lintApplication(root, { inventory: approval }), []);
+  write(root, 'hosts/http.ts', `
+    ${host}
+    import { fileRecordingSink } from '@typicalday/owenflow-inspect/filesystem';
+    import { createInvocationRecorder } from '@typicalday/owenflow/recording';
+    import { entry } from '../steps/domain/run.ts';
+    await import('../run.ts');
+  `);
+  const hostFindings = lintApplication(root, { inventory: approval });
+  for (const specifier of ['@typicalday/owenflow-inspect/filesystem', '@typicalday/owenflow/recording', '../steps/domain/run.ts']) {
+    assert.ok(hostFindings
+      .some((finding) => finding.includes(`Import only approved modules for host: ${specifier}.`)), specifier);
+  }
+  assert.match(hostFindings.join('\n'), /approved static imports/u);
+  write(root, 'hosts/http.ts', host);
+  write(root, 'steps/domain/run.ts', `import { execute } from '../../hosts/http.ts';\n${files['steps/domain/run.ts']}`);
+  write(root, 'run.ts', `import { execute } from './hosts/http.ts';\n${files['run.ts']}`);
+  const findings = lintApplication(root, { inventory: approval }).join('\n');
+  assert.match(findings, /handler: ..\/..\/hosts\/http\.ts/u);
+  assert.match(findings, /adapter: .\/hosts\/http\.ts/u);
+});
+
+test('integration suites enroll under every workflow they exercise through a host', (t) => {
+  const { root } = appFixture(t);
+  const approval = structuredClone(manifest);
+  approval.isolation.hosts = [{ path: 'hosts/http.ts', imports: ['../second.ts'] }];
+  approval.isolation.workflows[1].integration = ['tests/http.test.mjs'];
+  write(root, 'hosts/http.ts', "import { graph } from '../second.ts';\nexport const app = graph;");
+  write(root, 'tests/http.test.mjs', `
+    import { test } from 'node:test';
+    import { app } from '../hosts/http.ts';
+    test('serves the graph', () => { if (!app) throw new Error('Missing app'); });
+  `);
+  assert.deepEqual(lintApplication(root, { inventory: approval }), []);
+  approval.isolation.workflows[0].integration = ['tests/http.test.mjs'];
+  assert.match(lintApplication(root, { inventory: approval }).join('\n'),
+    /Integration suite must have a static dependency on its registered workflow workflow\.ts/u);
+});
+
 const applicationRejections = [
   ['sibling handler import', 'steps/domain/run.ts', (text) => `import { observer } from '../observe/run.ts';\n${text}`, /handler: ..\/observe\/run/],
   ['parent workflow import', 'steps/domain/run.ts', (text) => `import { graph } from '../../workflow.ts';\n${text}`, /handler: ..\/..\/workflow/],

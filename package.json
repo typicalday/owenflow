@@ -19,6 +19,7 @@
     "node": ">=22.13.0"
   },
   "scripts": {
+    "prebuild": "node -e \"require('node:fs').rmSync('dist/src', { recursive: true, force: true })\"",
     "build": "tsc -p tsconfig.build.json",
     "typecheck": "tsc --noEmit",
     "test": "node .dev/run-checks.mjs test",
@@ -28,8 +29,8 @@
     "lint:isolation": "node .dev/check-step-boundaries.mjs && node .dev/runtime-boundaries.mjs",
     "check:boundaries": "npm run lint:isolation && node --test .dev/step-boundaries.test.mjs",
     "example": "node --disable-warning=ExperimentalWarning --experimental-strip-types examples/normalize-message/cli.ts",
-    "inspect:order": "node --disable-warning=ExperimentalWarning --experimental-strip-types hosts/create-order/main.mjs",
-    "inspect": "node packages/inspect/ui/cli.mjs",
+    "inspect:order": "node --disable-warning=ExperimentalWarning --experimental-strip-types examples/create-order/hosts/recording-demo.mjs",
+    "inspect": "node packages/inspect/cli.mjs",
     "bench:request": "node --disable-warning=ExperimentalWarning --experimental-strip-types .dev/bench-request.mjs",
     "prepack": "npm run build",
     "check:package": "node .dev/check-package.mjs",
@@ -57,8 +58,8 @@
       "default": "./dist/src/core/step-api.js"
     },
     "./recording": {
-      "types": "./dist/src/recording/index.d.ts",
-      "default": "./dist/src/recording/index.js"
+      "types": "./dist/src/recording/recorder.d.ts",
+      "default": "./dist/src/recording/recorder.js"
     },
     "./recording/format": {
       "types": "./dist/src/recording/format.d.ts",

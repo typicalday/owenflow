@@ -33,10 +33,12 @@
     }
   },
   "files": [
+    "cli.mjs",
+    "server.mjs",
     "filesystem",
     "ui"
   ],
   "bin": {
-    "owenflow-inspect": "ui/cli.mjs"
+    "owenflow-inspect": "cli.mjs"
   }
 }

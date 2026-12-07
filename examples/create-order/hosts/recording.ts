@@ -1,9 +1,6 @@
 import { createInvocationRecorder } from '@typicalday/owenflow/recording';
 import type { RecordingPolicy, RecordingSink } from '@typicalday/owenflow/recording';
-import { createOrder } from '../../examples/create-order/create-order.ts';
-import { orderWorkflow } from '../../examples/create-order/workflows/order/workflow.ts';
-
-export { createOrder };
+import { orderWorkflow } from '../workflows/order/workflow.ts';
 
 export interface RecordingOptions {
   readonly policy: RecordingPolicy;

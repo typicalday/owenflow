@@ -1,5 +1,5 @@
 import { showGraph } from "./graph.mjs"
-import { badge, button, date, element, panel, time } from "./ui.mjs"
+import { badge, button, date, element, panel, time } from "./dom.mjs"
 
 function describeCapture(artifact, capture) {
   if (artifact.available === false) return "Unavailable"

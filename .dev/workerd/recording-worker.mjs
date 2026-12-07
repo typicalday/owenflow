@@ -1,6 +1,6 @@
 import { r2RecordingSink } from '@typicalday/owenflow/adapters/r2';
 import normalize from '../../examples/normalize-message/http.ts';
-import { app, createOrderApp } from '../../hosts/create-order/http.ts';
+import { app, createOrderApp } from '../../examples/create-order/hosts/http.ts';
 
 // workerd CI supplies a test double. Local Miniflare can supply a real R2 binding.
 const memory = new Map();

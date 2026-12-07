@@ -1,4 +1,4 @@
-import type { RecordingSink } from "../../recording/model.ts";
+import type { RecordingSink } from "../../recording/types.ts";
 import { decodeInvocationRecord } from "../../recording/format.ts";
 
 /** The subset of a Cloudflare R2 bucket binding that the sink uses. */

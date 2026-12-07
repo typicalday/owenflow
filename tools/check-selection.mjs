@@ -69,11 +69,19 @@ function ownedPath(app, path) {
   return posix.join(app, path);
 }
 
-function paths(app, value, label) {
-  need(Array.isArray(value) && value.length > 0, `Missing ${label} in ${app}`);
+function paths(app, value, label, { optional = false } = {}) {
+  if (optional && value === undefined) return [];
+  need(Array.isArray(value) && (optional || value.length > 0), `Missing ${label} in ${app}`);
   const paths = value.map((path) => ownedPath(app, path));
   need(new Set(paths).size === paths.length, `Duplicate ${label} in ${app}`);
   return paths;
+}
+
+function registeredWorkflowSuites(app, { path, acceptance, integration }) {
+  return [
+    ...paths(app, acceptance, `whole-workflow acceptance for ${path}`),
+    ...paths(app, integration, `integration suites for ${path}`, { optional: true }),
+  ];
 }
 
 function baselineInventory(root, baseline, examples) {
@@ -114,7 +122,7 @@ function baselineInventory(root, baseline, examples) {
       need(regular(file) && !workflows.has(file), `Missing or duplicate baseline workflow: ${file}`);
       workflows.set(file, {
         handlers: paths(app, workflow.steps, `step enrollment for ${file}`),
-        suites: paths(app, workflow.acceptance, `whole-workflow acceptance for ${file}`),
+        suites: registeredWorkflowSuites(app, workflow),
       });
     }
   }
@@ -225,7 +233,7 @@ export function fullSuites(root, manifest = policyFilename) {
   const { isolation } = JSON.parse(readFileSync(join(root, manifest), 'utf8'));
   const suites = [
     ...isolation.steps.flatMap((step) => paths(app, step.unit, `unit suites for ${step.path}`)),
-    ...isolation.workflows.flatMap((workflow) => paths(app, workflow.acceptance, `acceptance for ${workflow.path}`)),
+    ...isolation.workflows.flatMap((workflow) => registeredWorkflowSuites(app, workflow)),
   ];
   return [...new Set([...suites, ...discoverTests(root, app)])].sort();
 }

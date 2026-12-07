@@ -1,5 +1,5 @@
 import type { Validator } from "@cfworker/json-schema";
-import type { InvocationRecorder } from "../recording/model.ts";
+import type { InvocationRecorder } from "../recording/types.ts";
 import type { ArtifactMap, ArtifactValues, DeepReadonly, JsonSchema } from "./artifact.ts";
 import type { DeclarationKind } from "./declaration.ts";
 import { dataEntries, snapshotJson } from "./json.ts";

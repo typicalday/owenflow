@@ -18,22 +18,22 @@ const { values } = parseArgs({
 });
 const npm = (...args) => execFileSync(process.execPath, [process.env.npm_execpath, ...args], { cwd: root, stdio: 'inherit' });
 const installedExample = 'examples/create-order/';
-const orderAcceptance = `${installedExample}workflows/order/order.test.mjs`;
-const orderHostTests = new Set(['.dev/order-cli.test.mjs', '.dev/order-http.test.mjs', '.dev/inspect-order.test.mjs']);
+const orderWorkerSuites = new Set(['workflows/order/order.test.mjs', 'tests/http.test.mjs']
+  .map((file) => installedExample + file));
 const workerdSuite = 'examples/normalize-message/normalize-message.test.ts';
 // These platform suites exercise the framework without importing application code.
 const independentPlatformTests = new Set([
   'test/typed-declarations.test.ts', 'test/workflow.test.ts', 'test/verification.test.ts',
   '.dev/check-selection.test.mjs', '.dev/pr-scope.test.mjs', '.dev/step-boundaries.test.mjs',
   '.dev/npm-dependency-tree.test.mjs', '.dev/step-dependency-report.test.mjs',
-  'test/recording.test.ts', 'test/r2-recording.test.ts', '.dev/runtime-boundaries.test.mjs', '.dev/inspector.test.mjs',
+  'test/recording.test.ts', 'test/r2-recording.test.ts', '.dev/runtime-boundaries.test.mjs', 'packages/inspect/test/inspector.test.mjs',
 ]);
 
 try {
   const plan = planChecks(root, { base: values.base, full: values.full, examples: true });
   await reportStepDependencies(root, plan, { examples: true });
   npm('run', 'lint:isolation');
-  const repositoryTests = [...discoverTests(root, 'test'), ...discoverTests(root, '.dev')];
+  const repositoryTests = ['test', '.dev', 'packages'].flatMap((directory) => discoverTests(root, directory));
   const tests = plan.mode === 'full'
     ? [...new Set([
       ...repositoryTests,
@@ -42,19 +42,16 @@ try {
         .flatMap((manifest) => fullSuites(root, manifest)),
     ])].sort()
     : plan.selected.map(({ file }) => file);
-  const verifiesOrder = tests.includes(orderAcceptance);
+  const verifiesOrder = tests.some((file) => orderWorkerSuites.has(file));
   if (plan.mode === 'selective') {
     for (const file of repositoryTests) {
       const cliFixtureUnchanged = file === '.dev/step-dependency-cli.test.mjs' &&
         !plan.changed.some((path) => path.startsWith('examples/normalize-message/'));
-      const orderHostTest = orderHostTests.has(file);
-      if (independentPlatformTests.has(file) || cliFixtureUnchanged || (orderHostTest && !verifiesOrder)) {
+      if (independentPlatformTests.has(file) || cliFixtureUnchanged) {
         plan.deferred.push(file);
       } else {
         tests.push(file);
-        const reason = orderHostTest ? 'Create-order workflow acceptance is selected'
-          : 'Repository integration has no narrower verified scope';
-        plan.selected.push({ file, reasons: [reason] });
+        plan.selected.push({ file, reasons: ['Repository integration has no narrower verified scope'] });
       }
     }
   }
@@ -69,7 +66,6 @@ try {
         .map((file) => file.slice(installedExample.length));
       const packageSelection = plan.mode === 'full' ? []
         : orderSuites.length ? orderSuites.flatMap((file) => ['--suite', file]) : ['--smoke-only'];
-      if (plan.mode === 'selective' && verifiesOrder) packageSelection.push('--order-host');
       const retain = values['retain-package'] ? ['--retain', values['retain-package']] : [];
       npm('run', 'check:package', '--', ...retain, ...packageSelection);
 

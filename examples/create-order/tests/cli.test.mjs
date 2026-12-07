@@ -5,10 +5,10 @@ import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { runOrderCli } from '../hosts/create-order/cli.ts';
-import { order, orderCases, receipt } from './workerd/order-http-cases.mjs';
+import { runOrderCli } from '../hosts/cli.ts';
+import { order, orderCases, receipt } from './order-cases.mjs';
 
-const cli = fileURLToPath(new URL('../hosts/create-order/cli.ts', import.meta.url));
+const cli = fileURLToPath(new URL('../hosts/cli.ts', import.meta.url));
 
 test('standalone and recorded order CLI agree on stdout, stderr, and exit codes', async () => {
   const cases = [
@@ -67,7 +67,7 @@ test('the standalone CLI runs through a symlinked directory', async (t) => {
 });
 
 test('importing the CLI with an arbitrary process argument does not execute it', () => {
-  const script = `import { runOrderCli } from ${JSON.stringify(new URL('../hosts/create-order/cli.ts', import.meta.url).href)};
+  const script = `import { runOrderCli } from ${JSON.stringify(new URL('../hosts/cli.ts', import.meta.url).href)};
     console.log(typeof runOrderCli);`;
   const command = spawnSync(process.execPath, [
     '--disable-warning=ExperimentalWarning', '--experimental-strip-types',

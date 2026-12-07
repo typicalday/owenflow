@@ -1,4 +1,4 @@
-import type { InvocationRecorder } from "../recording/model.ts";
+import type { InvocationRecorder } from "../recording/types.ts";
 import type { TraceArtifact, TraceEvent } from "./trace.ts";
 
 export type WorkflowRecordingResult = "succeeded" | "input" | "step" | "aborted";

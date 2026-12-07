@@ -8,7 +8,7 @@ import { test } from "node:test"
 import { compileWorkflow, defineArtifact, defineStep, runWorkflow } from "@typicalday/owenflow"
 import { createInvocationRecorder } from "@typicalday/owenflow/recording"
 import { fileRecordingSink, listRecordings, loadRecording, saveRecording } from "@typicalday/owenflow-inspect/filesystem"
-import { startInspector } from "../packages/inspect/ui/server.mjs"
+import { startInspector } from "../server.mjs"
 
 const requestArtifact = defineArtifact("order.request", { type: "object" })
 const receiptArtifact = defineArtifact("order.receipt", { type: "object" })
@@ -131,7 +131,7 @@ test("viewer binds loopback and serves a fixed read-only same-origin surface", a
   assert.equal(index.body.includes(marker), false)
   assert.match(index.headers["content-security-policy"], /default-src 'none'/)
   assert.equal(index.headers["cache-control"], "no-store")
-  for (const asset of ["/style.css", "/app.mjs", "/graph.mjs", "/record.mjs", "/ui.mjs"]) {
+  for (const asset of ["/style.css", "/app.mjs", "/graph.mjs", "/record.mjs", "/dom.mjs"]) {
     assert.equal((await raw(url, asset)).status, 200)
   }
   const json = await raw(url, recordingPath)

@@ -3,12 +3,12 @@ import type { Schema } from "@cfworker/json-schema";
 import { snapshotJson } from "../core/json.ts";
 import { isConsistentRecording } from "./consistency.ts";
 import invocationRecordSchema from "./invocation-record.schema.json" with { type: "json" };
-import type { InvocationRecord } from "./model.ts";
+import type { InvocationRecord } from "./types.ts";
 
 export type {
   ArtifactCapture, InvocationEvent, InvocationRecord, RecordedArtifact, RecordedBinding, RecordedGraph,
   RecordedJsonValue, RecordedOccurrence, RecordedOutcome, RecordedStepTrace, RecordedTraceInput,
-} from "./model.ts";
+} from "./types.ts";
 
 const validator = new Validator(structuredClone(invocationRecordSchema) as Schema, "2020-12");
 

@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
 import { fileRecordingSink } from '@typicalday/owenflow-inspect/filesystem';
-import { capturePolicy } from './capture.mjs';
+import { capturePolicy } from './capture-profiles.mjs';
 import { runOrderCli } from './cli.ts';
 import { createOrderApp, invocationHeader } from './http.ts';
 

@@ -8,7 +8,7 @@ const tests :Workerd.Config = (services = [
   )),
   (name = "integration", worker = (
     compatibilityDate = "2025-06-17",
-    modules = [(name = "probe", esModule = embed "probe.mjs"), (name = "order-http-cases.mjs", esModule = embed "order-http-cases.mjs")],
+    modules = [(name = "probe", esModule = embed "probe.mjs"), (name = "order-cases.mjs", esModule = embed "order-cases.mjs")],
     bindings = [(name = "APP", service = "application")],
   )),
 ]);

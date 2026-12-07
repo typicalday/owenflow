@@ -1,14 +1,14 @@
 import { readFile } from "node:fs/promises"
 import { createServer } from "node:http"
 import { resolve } from "node:path"
-import { isRecordingId, listRecordings, loadRecording } from "../filesystem/store.mjs"
+import { isRecordingId, listRecordings, loadRecording } from "./filesystem/store.mjs"
 
 const assets = new Map([
   ["/", ["index.html", "text/html; charset=utf-8"]],
   ["/app.mjs", ["app.mjs", "text/javascript; charset=utf-8"]],
   ["/graph.mjs", ["graph.mjs", "text/javascript; charset=utf-8"]],
   ["/record.mjs", ["record.mjs", "text/javascript; charset=utf-8"]],
-  ["/ui.mjs", ["ui.mjs", "text/javascript; charset=utf-8"]],
+  ["/dom.mjs", ["dom.mjs", "text/javascript; charset=utf-8"]],
   ["/style.css", ["style.css", "text/css; charset=utf-8"]],
 ])
 const securityHeaders = {
@@ -39,7 +39,7 @@ export async function startInspector({ directory, port = 0 }) {
   const recordings = resolve(directory)
   const files = new Map()
   for (const [route, [name, contentType]] of assets) {
-    files.set(route, { contentType, body: await readFile(new URL(name, import.meta.url)) })
+    files.set(route, { contentType, body: await readFile(new URL(`./ui/${name}`, import.meta.url)) })
   }
 
   const server = createServer(async (request, response) => {

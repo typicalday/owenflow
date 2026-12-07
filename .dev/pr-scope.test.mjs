@@ -112,7 +112,7 @@ test('changes to written guidance follow the platform approval rule', async () =
 
 test('platform ownership applies to new files, controls and moves in either direction', async () => {
   for (const path of ['.github/workflows/checks.yml', '.github/CODEOWNERS', '.dev/pr-scope-policy.json',
-    'hosts/create-order/capture.mjs', 'tools/check-selection.mjs', 'examples/app/.owenflow-policy.json',
+    'examples/create-order/hosts/capture-profiles.mjs', 'tools/check-selection.mjs', 'examples/app/.owenflow-policy.json',
     'examples/app/steps/new/run.ts', 'examples/app/steps/existing/contract.ts', 'new-layer/control.ts']) {
     for (const file of [{ filename: path, status: 'added' }, { filename: path, status: 'removed' },
       { filename: 'docs/old.md', previous_filename: path, status: 'renamed' },

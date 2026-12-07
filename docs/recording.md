@@ -1,30 +1,12 @@
-# Inspect a local order
+# Recording a workflow invocation
 
-An order arrives as HTTP or a CLI argument. The host assigns an invocation ID before it decodes JSON. The workflow validates the business fields and commits them as the seeded `order.request` artifact. The `read-order` step consumes it. Headers, cookies, and the original body stay at the transport boundary.
-
-## Open the example
-
-From the repository root, generate sample invocations into a new private directory and open the inspector. Use the loopback URL printed by the last command.
-
-```sh
-npm ci --ignore-scripts
-npm run build
-export OWENFLOW_RECORD_DIR="$(mktemp -d)"
-OWENFLOW_CAPTURE=local-debug npm run --silent inspect:order -- seed
-npm run --silent inspect -- "$OWENFLOW_RECORD_DIR"
-```
-
-Open the HTTP 409 invocation by the ID printed by `seed`. Inspect the receipt linked to the response body. The workflow completed successfully and the receipt records a business refusal. Select `decide-order` in the graph and open its `total` and `purchaseLimit` inputs. The committed total is 1,400 cents and the purchase limit is 1,100 cents. The same artifact occurrence has the same ID everywhere it appears.
-
-Compare the two HTTP 400 invocations. Malformed JSON ends at decoding, before there is a run ID or a seeded request artifact. A schema-invalid order reaches the engine and its steps are skipped. The graph shows the planned wiring and the timeline shows which events actually occurred.
-
-To send your own orders, set the same directory in a second terminal and run `OWENFLOW_CAPTURE=local-debug npm run --silent inspect:order -- serve`. Post the order to the loopback address printed by the host. The response header `x-owenflow-invocation-id` opens that invocation in the viewer. The CLI accepts the same order with `npm run --silent inspect:order -- cli '<order JSON>'`. It prints the invocation ID to stderr and the receipt to stdout. The host's [capture profiles](../hosts/create-order/capture.mjs) list the precise artifacts and fields each profile permits.
+For a runnable HTTP and CLI walkthrough, see [Inspect a recorded order](../examples/create-order/README.md#inspect-a-recorded-order).
 
 ## Recording contract
 
 The engine publishes validated artifact occurrences. The optional recorder projects those events into a versioned document. A host creates one recorder per invocation, passes it to the workflow, and finishes it with the transport result. A sink receives the finished document. The core package contains the portable recorder and R2 adapter. The optional `@typicalday/owenflow-inspect` package contains the filesystem sink, Node CLI and browser viewer.
 
-The order example has one HTTP route. The plain application uses `app` from the [order HTTP host](../hosts/create-order/http.ts). To record the same route, supply a capture policy and a destination:
+The order example has one HTTP route. The plain application uses `app` from the [order HTTP host](../examples/create-order/hosts/http.ts). To record the same route, supply a capture policy and a destination:
 
 ```js
 const app = createOrderApp({
@@ -35,7 +17,7 @@ const app = createOrderApp({
 });
 ```
 
-For another transport, import `createInvocationRecorder` from `@typicalday/owenflow/recording`. Supply the compiled workflow, a stable entrypoint label and a revision identifying the deployed workflow. Finish each exit path, including decode failures before any workflow starts. The [CLI host](../hosts/create-order/cli.ts) shows how to correlate a workflow output with stdout.
+For another transport, import `createInvocationRecorder` from `@typicalday/owenflow/recording`. Supply the compiled workflow, a stable entrypoint label and a revision identifying the deployed workflow. Finish each exit path, including decode failures before any workflow starts. The [CLI host](../examples/create-order/hosts/cli.ts) shows how to correlate a workflow output with stdout.
 
 Metadata capture is the default. Both value modes require an explicit list of approved artifacts. Listing fields keeps just those top-level fields, including the entire value of any selected field. Omitting `fields` authorizes the entire named artifact. Select only values appropriate for the storage destination. The default cumulative value budget is 64 KiB and the maximum is 1 MiB. The budget covers captured JSON values. Graph and event metadata are additional. A field projection also lists the exact keys it retained. A value that exceeds the byte budget or nests more than 512 levels receives the capture status `limit`. The artifact occurrence stays visible, and the workflow continues with its validated value.
 
@@ -57,8 +39,8 @@ The recorder works in memory until the host finishes it. A terminated process ca
 | --- | --- | --- |
 | Engine | Assign artifact occurrences at validated commit points, report lifecycle events and preserve the existing observer API. | [Runtime tests](../test/workflow.test.ts) |
 | Recorder | Maintain event order, project approved fields, enforce capture limits, and correlate response outputs. | [Recorder tests](../test/recording.test.ts) and the [persisted v1 fixture](../test/fixtures/invocation-record-v1.json) |
-| Host | Choose the policy, map transport inputs and outputs, supply a revision, and deliver finished records. | [Shared HTTP cases](../.dev/workerd/order-http-cases.mjs) and [transport tests](../.dev/order-http.test.mjs) |
-| Storage adapter | Persist a versioned document with create-only semantics. | [Filesystem and viewer tests](../.dev/inspector.test.mjs) and [R2 tests](../test/r2-recording.test.ts) |
+| Host | Choose the policy, map transport inputs and outputs, supply a revision, and deliver finished records. | [Shared HTTP cases](../examples/create-order/tests/order-cases.mjs) and [transport tests](../examples/create-order/tests/http.test.mjs) |
+| Storage adapter | Persist a versioned document with create-only semantics. | [Filesystem and viewer tests](../packages/inspect/test/inspector.test.mjs) and [R2 tests](../test/r2-recording.test.ts) |
 | Verification tooling | Check layer imports, demonstrate forbidden edges, exercise the installed package, and bundle and run the portable path in workerd. | [Boundary checks](../.dev/runtime-boundaries.mjs), [negative controls](../.dev/runtime-boundaries.test.mjs), and [Worker probe](../.dev/workerd/probe.mjs) |
 
 A selective change that reaches the order workflow runs its host acceptance cases and Worker probe. An unrelated example edit defers the order host suites. Full verification also installs the optional inspector from its tarball and opens a saved invocation through its CLI.

@@ -1,4 +1,4 @@
-import { button, element, panel } from "./ui.mjs"
+import { button, element, panel } from "./dom.mjs"
 
 export function showGraph(steps, selectStep, runStarted) {
   const graphPanel = panel("Workflow graph", `${steps.length} steps`)

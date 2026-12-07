@@ -30,10 +30,11 @@ try {
     })),
   });
   const modules = Object.keys(metafile.inputs);
-  assert.ok(modules.some((path) => path.endsWith('/recording/index.js')));
+  assert.ok(modules.some((path) => path.endsWith('/recording/recorder.js')));
   assert.ok(modules.some((path) => path.endsWith('/adapters/r2/index.js')));
   assert.ok(modules.every((path) => !/(?:^|\/)(?:packages\/inspect|node_modules\/@typicalday\/owenflow-inspect)\//u.test(path)));
-  for (const fixture of ['probe.mjs', 'order-http-cases.mjs', 'smoke.wd-test']) {
+  copyFileSync(new URL('../../examples/create-order/tests/order-cases.mjs', import.meta.url), join(directory, 'order-cases.mjs'));
+  for (const fixture of ['probe.mjs', 'smoke.wd-test']) {
     copyFileSync(new URL(fixture, import.meta.url), join(directory, fixture));
   }
   console.log(`Verifying HTTP examples and portable recording with workerd ${version}.`);

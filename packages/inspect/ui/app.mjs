@@ -1,5 +1,5 @@
 import { renderRecord } from "./record.mjs"
-import { badge, button, date, element } from "./ui.mjs"
+import { badge, button, date, element } from "./dom.mjs"
 
 const view = document.querySelector("#main-view")
 const list = document.querySelector("#recording-list")

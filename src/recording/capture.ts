@@ -1,7 +1,7 @@
 import type { JsonValue } from "../core/artifact.ts";
 import { snapshotJson } from "../core/json.ts";
 import { capturedJsonSize } from "./byte-budget.ts";
-import type { ArtifactCapture, ArtifactCaptureRule, InvocationRecord, RecordingPolicy } from "./model.ts";
+import type { ArtifactCapture, ArtifactCaptureRule, InvocationRecord, RecordingPolicy } from "./types.ts";
 
 export const DEFAULT_CAPTURE_BYTES = 64 * 1024;
 export const MAX_CAPTURE_BYTES = 1024 * 1024;

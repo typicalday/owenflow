@@ -1,4 +1,4 @@
-import type { RecordedJsonValue } from "./model.ts";
+import type { RecordedJsonValue } from "./types.ts";
 
 const maximumDepth = 512;
 

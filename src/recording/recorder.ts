@@ -8,10 +8,10 @@ import { createCapture } from "./capture.ts";
 import type {
   InvocationEvent, InvocationOutcome, InvocationRecord, InvocationRecorder, RecordedBinding, RecordedGraph,
   RecordedOccurrence, RecordedOutcome, RecordedStepTrace, RecordingPolicy, TransportResult,
-} from "./model.ts";
+} from "./types.ts";
 
 export { DEFAULT_CAPTURE_BYTES, MAX_CAPTURE_BYTES } from "./capture.ts";
-export type * from "./model.ts";
+export type * from "./types.ts";
 
 function identifier(value: unknown, field: string): string {
   if (typeof value !== "string" || !/^[A-Za-z0-9/][A-Za-z0-9._:/ {}-]{0,159}$/.test(value)) {

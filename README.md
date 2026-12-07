@@ -9,7 +9,7 @@ Two notebooks cost 900 cents. Standard delivery costs 200 cents. With a purchase
 ```sh
 npm ci --ignore-scripts
 npm run build
-node --experimental-strip-types hosts/create-order/cli.ts '{
+node --experimental-strip-types examples/create-order/hosts/cli.ts '{
   "orderId": "example-order", "sku": "sample-notebook", "quantity": 2,
   "destination": "metro", "service": "standard", "maxTotalCents": 1100
 }'
@@ -38,7 +38,7 @@ Compare the [order graph](examples/create-order/workflows/order/workflow.ts) wit
 
 ## Inspect a run
 
-Open an order that returned HTTP 409 and follow its receipt back to the calculated total and the customer's purchase limit. The optional inspector runs locally and reads the same v1 document a Cloudflare Worker can write to R2. [Inspect a local order](docs/recording.md)
+Open an order that returned HTTP 409 and follow its receipt back to the calculated total and the customer's purchase limit. The optional inspector runs locally and reads the same v1 document a Cloudflare Worker can write to R2. [Inspect a local order](examples/create-order/README.md#inspect-a-recorded-order)
 
 ## Change one decision
 
@@ -58,13 +58,16 @@ On an npm lockfile change, the CLI also shows which steps reach changed package 
 
 ## Where a change belongs
 
-| If you are changing… | Start here |
+| To change… | Open |
 | --- | --- |
-| Which artifacts a step can read or publish | The application's protected [step contract and workflow bindings](examples/create-order/workflows/order/) |
-| When a step runs or an artifact becomes available | The [in-memory engine](src/core/) |
-| What a trace contains and how a saved v1 record is read | The [portable recorder and format](src/recording/) |
-| How an HTTP request or CLI invocation maps to a workflow result | The [order hosts](hosts/create-order/) |
-| Where records are stored or how they appear locally | The [R2 adapter](src/adapters/r2/) or the optional [filesystem and inspector package](packages/inspect/) |
+| What the delivery rate step promises | [Its contract](examples/create-order/domains/delivery/steps/calculate-base-rate/contract.ts) |
+| How the delivery rate is calculated | [Its handler](examples/create-order/domains/delivery/steps/calculate-base-rate/run.ts) and [private tariff](examples/create-order/domains/delivery/steps/calculate-base-rate/rates.ts) |
+| Who consumes that rate when placing an order | [Order workflow bindings](examples/create-order/workflows/order/workflow.ts) |
+| When a step can run | [In-memory workflow engine](src/core/workflow.ts) |
+| What a live step event contains | [Engine trace types](src/core/trace.ts) |
+| What gets recorded and how a viewer reads it | [Invocation recorder](src/recording/recorder.ts) and [persisted-format decoder](src/recording/format.ts) |
+| How a receipt maps to HTTP 201 or 409 | [Order HTTP host](examples/create-order/hosts/http.ts) |
+| How a recording is written to R2 or disk | [R2 sink in core](src/adapters/r2/index.ts) or [filesystem sink in the optional inspector](packages/inspect/filesystem/store.mjs) |
 
 ## Examples and references
 

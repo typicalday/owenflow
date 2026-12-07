@@ -3,8 +3,8 @@ import { test } from "node:test";
 import { compileWorkflow, defineArtifact, defineStep, runWorkflow, WorkflowRunError } from "../src/core/index.ts";
 import type { JsonValue, TraceEvent } from "../src/core/index.ts";
 import { decodeInvocationRecord } from "../src/recording/format.ts";
-import { createInvocationRecorder, MAX_CAPTURE_BYTES } from "../src/recording/index.ts";
-import type { InvocationRecord, RecordingPolicy } from "../src/recording/index.ts";
+import { createInvocationRecorder, MAX_CAPTURE_BYTES } from "../src/recording/recorder.ts";
+import type { InvocationRecord, RecordingPolicy } from "../src/recording/recorder.ts";
 import goldenRecording from "./fixtures/invocation-record-v1.json" with { type: "json" };
 
 const seed = defineArtifact<{ readonly label: string; readonly secret: string }>("Seed", {

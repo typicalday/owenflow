@@ -30,6 +30,8 @@ Run the local decision fixtures with `node --test .dev/pr-scope.test.mjs`.
 
 The application owner enrolls the production handlers, their private source files, declarations, workflows, adapters, unit suites, and acceptance suites in `.owenflow-policy.json`. Start from the [order application's complete inventory](../examples/create-order/.owenflow-policy.json). Each workflow names the handlers it registers. A reusable domain step is owned once and may be registered in more than one workflow.
 
+Applications with transport hosts list each executable under `isolation.hosts`, inside the application's `hosts/` directory. Each entry names its allowed runtime and type-only imports. Steps cannot import a host. Enroll a CLI, HTTP, or recording test in its workflow's `integration` list so a change to a producer selects the host cases for that workflow. The [order inventory](../examples/create-order/.owenflow-policy.json) shows the exact file layout and grants.
+
 Install the Owenflow package and TypeScript in the verification environment and run from the application root. Keep the CI installation and baseline under owner control.
 
 ```sh

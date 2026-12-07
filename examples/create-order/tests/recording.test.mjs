@@ -8,11 +8,11 @@ import { createInterface } from 'node:readline';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { fileRecordingSink, listRecordings, loadRecording } from '@typicalday/owenflow-inspect/filesystem';
-import { capturePolicy } from '../hosts/create-order/capture.mjs';
-import { createOrderApp, invocationHeader } from '../hosts/create-order/http.ts';
-import { order, receipt, orderCases } from './workerd/order-http-cases.mjs';
+import { capturePolicy } from '../hosts/capture-profiles.mjs';
+import { createOrderApp, invocationHeader } from '../hosts/http.ts';
+import { order, receipt, orderCases } from './order-cases.mjs';
 
-const entrypoint = fileURLToPath(new URL('../hosts/create-order/main.mjs', import.meta.url));
+const entrypoint = fileURLToPath(new URL('../hosts/recording-demo.mjs', import.meta.url));
 const flags = ['--disable-warning=ExperimentalWarning', '--experimental-strip-types', entrypoint];
 
 async function commandEnv(t, mode) {

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { r2RecordingSink } from "../src/adapters/r2/index.ts";
 import { compileWorkflow, defineArtifact } from "../src/core/index.ts";
-import { createInvocationRecorder } from "../src/recording/index.ts";
+import { createInvocationRecorder } from "../src/recording/recorder.ts";
 
 const input = defineArtifact<string>("Input", { type: "string" });
 const workflow = compileWorkflow({ inputs: { input }, steps: [], outputs: { input } });

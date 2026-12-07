@@ -33,7 +33,8 @@
           "application/steps/quote-delivery/run.ts", "application/steps/review-delivery-budget/run.ts",
           "workflows/order/steps/total-order/run.ts", "workflows/order/steps/decide-order/run.ts"
         ],
-        "acceptance": ["workflows/order/order.test.mjs"]
+        "acceptance": ["workflows/order/order.test.mjs"],
+        "integration": ["tests/cli.test.mjs", "tests/http.test.mjs", "tests/recording.test.mjs"]
       },
       {
         "path": "workflows/delivery-check/workflow.ts",
@@ -53,6 +54,30 @@
       "application/steps/review-delivery-budget/contract.ts", "workflows/order/steps/total-order/contract.ts", "workflows/order/steps/decide-order/contract.ts"
     ],
     "adapters": ["create-order.ts"],
-    "verification": []
+    "hosts": [
+      {
+        "path": "hosts/recording.ts",
+        "imports": ["@typicalday/owenflow/recording", "../workflows/order/workflow.ts"]
+      },
+      {
+        "path": "hosts/http.ts",
+        "imports": ["@typicalday/owenflow", "hono", "../create-order.ts", "./recording.ts"],
+        "typeImports": ["@typicalday/owenflow/recording"]
+      },
+      {
+        "path": "hosts/cli.ts",
+        "imports": ["node:fs", "node:url", "@typicalday/owenflow", "../create-order.ts", "./recording.ts"],
+        "typeImports": ["@typicalday/owenflow/recording"]
+      },
+      {
+        "path": "hosts/recording-demo.mjs",
+        "imports": [
+          "node:events", "node:http", "node:os", "node:path", "node:stream", "@typicalday/owenflow-inspect/filesystem",
+          "./capture-profiles.mjs", "./cli.ts", "./http.ts"
+        ]
+      },
+      { "path": "hosts/capture-profiles.mjs" }
+    ],
+    "verification": ["tests/order-cases.mjs"]
   }
 }

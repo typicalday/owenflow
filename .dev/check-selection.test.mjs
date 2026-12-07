@@ -128,23 +128,30 @@ test('an installed command can classify files in a nested checkout and detects c
   assert.equal(planChecks(root).mode, 'full');
 });
 
-test('the repository check scopes host and package integration to order acceptance', (t) => {
+test('the repository selects order host integration for order workflow and HTTP suite changes', (t) => {
   const fixture = checkout(t);
   const order = 'examples/create-order';
   const orderStep = 'steps/order/run.ts';
   const acceptance = 'workflows/order/order.test.mjs';
   const orderUnit = 'steps/order/run.test.ts';
   const orderWorkflow = 'workflows/order/workflow.ts';
-  for (const file of [orderStep, orderUnit, orderWorkflow, acceptance]) fixture.write(`${order}/${file}`);
+  const hostSuites = ['tests/cli.test.mjs', 'tests/http.test.mjs', 'tests/recording.test.mjs'];
+  const deliveryWorkflow = 'workflows/delivery/workflow.ts';
+  const deliverySuite = 'workflows/delivery/delivery.test.mjs';
+  for (const file of [orderStep, orderUnit, orderWorkflow, acceptance, deliveryWorkflow, deliverySuite, ...hostSuites]) {
+    fixture.write(`${order}/${file}`);
+  }
   fixture.write(`${order}/.owenflow-policy.json`, JSON.stringify({
     isolation: {
       steps: [{ path: orderStep, unit: [orderUnit] }],
-      workflows: [{ path: orderWorkflow, steps: [orderStep], acceptance: [acceptance] }],
+      workflows: [
+        { path: orderWorkflow, steps: [orderStep], acceptance: [acceptance], integration: hostSuites },
+        { path: deliveryWorkflow, steps: [orderStep], acceptance: [deliverySuite], integration: [] },
+      ],
     },
   }));
-  const hostSuites = ['.dev/order-cli.test.mjs', '.dev/order-http.test.mjs', '.dev/inspect-order.test.mjs'];
-  const inspectorSuite = '.dev/inspector.test.mjs';
-  for (const file of [...hostSuites, inspectorSuite]) fixture.write(file);
+  const inspectorSuite = 'packages/inspect/test/inspector.test.mjs';
+  fixture.write(inspectorSuite);
   for (const file of ['.dev/run-checks.mjs', 'tools/check-selection.mjs']) {
     fixture.write(file, readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'));
   }
@@ -172,7 +179,8 @@ test('the repository check scopes host and package integration to order acceptan
 workerd=${worker}
 `);
     for (const file of hostSuites) {
-      assert.ok(result.stdout.includes(host ? `Run ${file} —` : `Defer ${file}`));
+      const selected = host === true || host === file;
+      assert.ok(result.stdout.includes(selected ? `Run ${order}/${file} —` : `Defer ${order}/${file}`));
     }
     assert.ok(result.stdout.includes(mode === 'full' ? `Run ${inspectorSuite} —` : `Defer ${inspectorSuite}`));
     assert.ok(result.stdout.includes(JSON.stringify(['run', 'check:package', '--', ...packageArgs])));
@@ -181,8 +189,18 @@ workerd=${worker}
   fixture.edit(step(3));
   assertSelection(check(), { mode: 'selective', worker: false, host: false, packageArgs: ['--smoke-only'] });
   fixture.git('restore', '.');
-  fixture.write(`${order}/${acceptance}`, '// changed acceptance suite\n');
-  assertSelection(check(), { mode: 'selective', worker: true, host: true, packageArgs: ['--suite', acceptance, '--order-host'] });
+  fixture.write(`${order}/${deliveryWorkflow}`, '// changed delivery workflow\n');
+  assertSelection(check(), { mode: 'selective', worker: false, host: false, packageArgs: ['--suite', deliverySuite] });
+  fixture.git('restore', '.');
+  fixture.write(`${order}/${orderWorkflow}`, '// changed order workflow\n');
+  assertSelection(check(), {
+    mode: 'selective', worker: true, host: true,
+    packageArgs: [...hostSuites, acceptance].flatMap((file) => ['--suite', file]),
+  });
+  fixture.git('restore', '.');
+  const httpSuite = 'tests/http.test.mjs';
+  fixture.write(`${order}/${httpSuite}`, '// changed HTTP suite\n');
+  assertSelection(check(), { mode: 'selective', worker: true, host: httpSuite, packageArgs: ['--suite', httpSuite] });
   fixture.git('restore', '.');
   fixture.write(`${order}/${orderUnit}`, '// changed unit suite\n');
   assertSelection(check(), { mode: 'selective', worker: false, host: false, packageArgs: ['--suite', orderUnit] });

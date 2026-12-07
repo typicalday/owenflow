@@ -28,7 +28,7 @@
         "./src/core/step-api.ts"
       ],
       "@typicalday/owenflow/recording": [
-        "./src/recording/index.ts"
+        "./src/recording/recorder.ts"
       ],
       "@typicalday/owenflow/recording/format": [
         "./src/recording/format.ts"
@@ -45,7 +45,6 @@
     "src/**/*.ts",
     "test/**/*.ts",
     "scripts/**/*.ts",
-    "examples/**/*.ts",
-    "hosts/**/*.ts"
+    "examples/**/*.ts"
   ]
 }

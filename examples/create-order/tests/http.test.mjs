@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { app, createOrderApp, invocationHeader } from '../hosts/create-order/http.ts';
-import { createOrder } from '../hosts/create-order/invocation.ts';
-import { order, orderCases } from './workerd/order-http-cases.mjs';
+import { app, createOrderApp, invocationHeader } from '../hosts/http.ts';
+import { createOrder } from '../create-order.ts';
+import { order, orderCases } from './order-cases.mjs';
 
 test('unrecorded order HTTP requests preserve status and response bodies', async () => {
   for (const { body, status, result } of orderCases) {

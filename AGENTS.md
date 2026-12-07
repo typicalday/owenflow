@@ -10,4 +10,6 @@ The workflow owner defines the graph, artifact roles, schemas, and acceptance ca
 - For a policy change, demonstrate an accepted example and a rejected counterexample. For a runtime boundary, exercise the actual behavior. Deferred tests have no new result for this change.
 - Keep artifact publication and execution order in the engine. Keep capture and projection in the portable recorder. Storage adapters implement `RecordingSink` against the finalized, versioned document. The Node filesystem sink and local UI belong to the optional inspector workspace. Keep its files and executable out of the core package. Transport hosts own correlation and response mapping. Preserve the import-boundary checks and the installed-package and Worker probes when editing these layers. [Recording architecture and checks](docs/recording.md#ownership-and-verification)
 
+Before adding or moving a file, identify which example or package owns it and use the [repository filing rules](docs/charter.md#where-files-belong).
+
 Use Sol for implementation and independent verification. Preserve protected review, packaging and permission controls. Keep credentials, tenant payloads and local operational records outside this repository.
