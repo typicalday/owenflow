@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
+import { mkdtemp, rm, symlink } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { basename, dirname, join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { runOrderCli } from '../hosts/create-order/cli.ts';
-import { orderCases } from './workerd/order-http-cases.mjs';
+import { order, orderCases, receipt } from './workerd/order-http-cases.mjs';
 
 const cli = fileURLToPath(new URL('../hosts/create-order/cli.ts', import.meta.url));
 
@@ -46,4 +49,31 @@ test('standalone and recorded order CLI agree on stdout, stderr, and exit codes'
     assert.equal(record.outcome.phase, phase);
     assert.equal(Boolean(record.runId), phase !== 'decode');
   }
+});
+
+test('the standalone CLI runs through a symlinked directory', async (t) => {
+  const scratch = await mkdtemp(join(tmpdir(), 'owenflow-cli-symlink-'));
+  t.after(() => rm(scratch, { recursive: true, force: true }));
+  const linkedHost = join(scratch, 'host');
+  await symlink(dirname(cli), linkedHost, 'junction');
+
+  const command = spawnSync(process.execPath, [
+    '--disable-warning=ExperimentalWarning', '--experimental-strip-types',
+    join(linkedHost, basename(cli)), JSON.stringify(order),
+  ], { encoding: 'utf8' });
+  assert.equal(command.status, 0, command.stderr);
+  assert.equal(command.stderr, '');
+  assert.equal(command.stdout, JSON.stringify(receipt) + '\n');
+});
+
+test('importing the CLI with an arbitrary process argument does not execute it', () => {
+  const script = `import { runOrderCli } from ${JSON.stringify(new URL('../hosts/create-order/cli.ts', import.meta.url).href)};
+    console.log(typeof runOrderCli);`;
+  const command = spawnSync(process.execPath, [
+    '--disable-warning=ExperimentalWarning', '--experimental-strip-types',
+    '--input-type=module', '--eval', script, 'not-a-cli-entrypoint',
+  ], { encoding: 'utf8' });
+  assert.equal(command.status, 0, command.stderr);
+  assert.equal(command.stderr, '');
+  assert.equal(command.stdout, 'function\n');
 });

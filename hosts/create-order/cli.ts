@@ -1,3 +1,4 @@
+import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { WorkflowRunError } from '@typicalday/owenflow';
 import type { InvocationOutcome } from '@typicalday/owenflow/recording';
@@ -65,6 +66,17 @@ export async function runOrderCli(
   });
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+function isMainScript(entrypoint: string | undefined): boolean {
+  if (entrypoint === undefined) return false;
+  const modulePath = fileURLToPath(import.meta.url);
+  if (entrypoint === modulePath) return true;
+  try {
+    return realpathSync(entrypoint) === modulePath;
+  } catch {
+    return false;
+  }
+}
+
+if (isMainScript(process.argv[1])) {
   process.exitCode = await runOrderCli(process.argv.slice(2));
 }

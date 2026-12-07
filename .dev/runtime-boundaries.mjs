@@ -37,7 +37,7 @@ function permits(file, specifier, typeOnly) {
     if (typeOnly && ['hosts/create-order/http.ts', 'hosts/create-order/cli.ts'].includes(file) &&
         target === '@typicalday/owenflow/recording') return true;
     if (file === 'hosts/create-order/http.ts') return ['hono', '@typicalday/owenflow', 'hosts/create-order/invocation.ts'].includes(target);
-    if (file === 'hosts/create-order/cli.ts') return ['node:url', '@typicalday/owenflow', 'hosts/create-order/invocation.ts'].includes(target);
+    if (file === 'hosts/create-order/cli.ts') return ['node:fs', 'node:url', '@typicalday/owenflow', 'hosts/create-order/invocation.ts'].includes(target);
     if (file === 'hosts/create-order/main.mjs') return [
       'node:events', 'node:http', 'node:os', 'node:path', 'node:stream', '@typicalday/owenflow-inspect/filesystem',
       'hosts/create-order/http.ts', 'hosts/create-order/cli.ts', 'hosts/create-order/capture.mjs',
