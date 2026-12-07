@@ -12,6 +12,7 @@
     "verbatimModuleSyntax": true,
     "erasableSyntaxOnly": true,
     "rewriteRelativeImportExtensions": true,
+    "resolveJsonModule": true,
     "skipLibCheck": true,
     "types": [
       "node"
@@ -25,6 +26,15 @@
       ],
       "@typicalday/owenflow/step-api": [
         "./src/core/step-api.ts"
+      ],
+      "@typicalday/owenflow/recording": [
+        "./src/recording/recorder.ts"
+      ],
+      "@typicalday/owenflow/recording/format": [
+        "./src/recording/format.ts"
+      ],
+      "@typicalday/owenflow/adapters/r2": [
+        "./src/adapters/r2/index.ts"
       ],
       "@typicalday/owenflow/verification": [
         "./src/verification/index.ts"

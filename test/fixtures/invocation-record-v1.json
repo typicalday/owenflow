@@ -1,0 +1,109 @@
+{
+  "schemaVersion": 1,
+  "invocationId": "03fd6bf6-b3e1-4b3c-8fdf-4dd819ffe43b",
+  "startedAt": "2026-10-01T15:00:00.000Z",
+  "entrypoint": "POST /orders",
+  "workflowName": "order.create",
+  "workflowRevision": "test-1",
+  "graph": {
+    "artifacts": ["Seed", "Result", "Companion"],
+    "inputBindings": [{"port": "seed", "artifact": "Seed"}],
+    "outputBindings": [{"port": "receipt", "artifact": "Result"}],
+    "steps": [
+      {
+        "id": "finish",
+        "inputs": ["Seed"],
+        "outputs": ["Result", "Companion"],
+        "inputBindings": [{"port": "seed", "artifact": "Seed"}],
+        "outputBindings": [{"port": "result", "artifact": "Result"}, {"port": "companion", "artifact": "Companion"}]
+      }
+    ]
+  },
+  "policy": {"mode": "selected", "maxBytes": 21},
+  "runId": "b7b12206-84f5-46ef-8caf-c6d310126502",
+  "events": [
+    {"kind": "invocation-started", "seq": 1, "elapsedMs": 0},
+    {"kind": "run-started", "seq": 2, "elapsedMs": 0, "runId": "b7b12206-84f5-46ef-8caf-c6d310126502"},
+    {
+      "kind": "artifacts-committed",
+      "seq": 3,
+      "elapsedMs": 1,
+      "artifacts": [
+        {
+          "artifactId": "opaque:11",
+          "artifactName": "Seed",
+          "version": 1,
+          "source": {"kind": "seeded"},
+          "port": "seed",
+          "capture": {"status": "captured", "value": {"label": "🚀"}, "fields": ["label"]}
+        }
+      ]
+    },
+    {
+      "kind": "step",
+      "seq": 4,
+      "elapsedMs": 1,
+      "trace": {
+        "runId": "b7b12206-84f5-46ef-8caf-c6d310126502",
+        "stepId": "finish",
+        "status": "started",
+        "elapsedMs": 1,
+        "waitMs": 1,
+        "durationMs": null,
+        "inputs": [
+          {"artifactId": "opaque:11", "artifactName": "Seed", "version": 1, "source": {"kind": "seeded"}, "port": "seed", "available": true}
+        ],
+        "outputs": []
+      }
+    },
+    {
+      "kind": "artifacts-committed",
+      "seq": 5,
+      "elapsedMs": 2,
+      "artifacts": [
+        {
+          "artifactId": "opaque:19",
+          "artifactName": "Result",
+          "version": 1,
+          "source": {"kind": "step", "stepId": "finish"},
+          "port": "result",
+          "capture": {"status": "limit"}
+        },
+        {
+          "artifactId": "opaque:42",
+          "artifactName": "Companion",
+          "version": 1,
+          "source": {"kind": "step", "stepId": "finish"},
+          "port": "companion",
+          "capture": {"status": "omitted"}
+        }
+      ]
+    },
+    {
+      "kind": "step",
+      "seq": 6,
+      "elapsedMs": 2,
+      "trace": {
+        "runId": "b7b12206-84f5-46ef-8caf-c6d310126502",
+        "stepId": "finish",
+        "status": "succeeded",
+        "elapsedMs": 2,
+        "waitMs": 1,
+        "durationMs": 1,
+        "inputs": [
+          {"artifactId": "opaque:11", "artifactName": "Seed", "version": 1, "source": {"kind": "seeded"}, "port": "seed", "available": true}
+        ],
+        "outputs": [
+          {"artifactId": "opaque:19", "artifactName": "Result", "version": 1, "source": {"kind": "step", "stepId": "finish"}, "port": "result"},
+          {"artifactId": "opaque:42", "artifactName": "Companion", "version": 1, "source": {"kind": "step", "stepId": "finish"}, "port": "companion"}
+        ]
+      }
+    },
+    {"kind": "invocation-finished", "seq": 7, "elapsedMs": 2}
+  ],
+  "outcome": {
+    "status": "succeeded",
+    "transport": {"kind": "http", "status": 409},
+    "outputs": [{"port": "receipt", "transport": "body", "artifactId": "opaque:19"}]
+  }
+}

@@ -7,10 +7,13 @@ import { inventoryPath, isSourcePath } from './step-scope.mjs';
 import { inspectFile, isHandlerDeclaration, ts } from './step-boundaries.mjs';
 
 const supportedSource = /^(?:[A-Za-z0-9_-][A-Za-z0-9_.-]*\/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*\.(?:ts|mts|mjs|js)$/u;
+const relativeSpecifier = /^\.\.?\/(?:[A-Za-z0-9_.-]+\/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*\.(?:ts|mts|mjs|js)$/u;
 const executableExtension = /\.(?:[cm]?[jt]sx?|jsonc|vue|svelte|coffee|sh|bash|zsh|fish|py|rb|pl|php|lua|wasm|node)$/iu;
 const ignoredDirectories = new Set(['.git', 'node_modules', 'dist']);
 const handlerPath = /(?:^|\/)steps\/([a-z][a-z0-9-]*)\/run\.ts$/u;
+const externalSpecifier = /^(?:node:[a-z][a-z0-9_]*(?:\/[a-z0-9_]+)*|(?:@[a-z0-9_.-]+\/)?[a-z0-9_-][a-z0-9_.-]*(?:\/[a-z0-9_-][a-z0-9_.-]*)*)$/u;
 const packagePrefix = '@typicalday/owenflow';
+const inspectorFilesystem = '@typicalday/owenflow-inspect/filesystem';
 const frameworkExports = new Map([
   [packagePrefix, new Set(['ArtifactDefinition', 'defineArtifact', 'StepDefinition', 'defineStep', 'compileWorkflow', 'runWorkflow', 'WorkflowRunError'])],
   [`${packagePrefix}/artifact`, new Set(['ArtifactDefinition', 'defineArtifact'])],
@@ -51,7 +54,7 @@ function paths(value, name) {
 
 export function applicationInventory(inventory) {
   const { isolation } = inventory ?? {};
-  record(isolation, ['steps', 'workflows', 'declarations', 'adapters', 'verification'], 'isolation');
+  record(isolation, ['steps', 'workflows', 'declarations', 'adapters', 'hosts', 'verification'], 'isolation');
   const legacy = new Map();
   for (const entry of records(inventory.steps, 'steps')) {
     record(entry, ['path', 'contract'], 'steps entry');
@@ -64,6 +67,7 @@ export function applicationInventory(inventory) {
   const steps = new Map();
   const workflows = new Map();
   const acceptances = new Set();
+  const integrations = new Set();
   const add = (path, role, owner) => {
     requireInventory(!roles.has(path), `${path} already has a source role.`);
     roles.set(path, { role, owner });
@@ -93,7 +97,7 @@ export function applicationInventory(inventory) {
   }
 
   for (const entry of records(isolation.workflows, 'isolation.workflows')) {
-    record(entry, ['path', 'steps', 'acceptance'], 'isolation.workflows entry');
+    record(entry, ['path', 'steps', 'acceptance', 'integration'], 'isolation.workflows entry');
     paths([entry.path], 'workflow path');
     const handlers = paths(entry.steps, `${entry.path} steps`);
     requireInventory(isSourcePath(entry.path) && handlers.length > 0 &&
@@ -103,10 +107,15 @@ export function applicationInventory(inventory) {
     const acceptance = paths(entry.acceptance, `${entry.path} acceptance suites`);
     requireInventory(acceptance.length > 0 && new Set(acceptance).size === acceptance.length,
       `enroll distinct acceptance suites for ${entry.path}.`);
+    const integration = paths(entry.integration === undefined ? [] : entry.integration, `${entry.path} integration suites`);
+    requireInventory(new Set(integration).size === integration.length,
+      `enroll distinct integration suites for ${entry.path}.`);
     for (const path of acceptance) acceptances.add(path);
-    workflows.set(entry.path, { handlers, acceptance });
+    for (const path of integration) integrations.add(path);
+    workflows.set(entry.path, { handlers, acceptance, integration });
   }
   for (const path of acceptances) add(path, 'acceptance');
+  for (const path of integrations) add(path, 'integration');
   for (const [key, role] of [['declarations', 'declaration'], ['adapters', 'adapter'], ['verification', 'verification']]) {
     for (const path of paths(isolation[key] ?? [], `isolation.${key}`)) {
       if (role === 'declaration' || role === 'adapter') {
@@ -114,6 +123,20 @@ export function applicationInventory(inventory) {
       }
       add(path, role);
     }
+  }
+  for (const entry of records(isolation.hosts ?? [], 'isolation.hosts')) {
+    record(entry, ['path', 'imports', 'typeImports'], 'isolation.hosts entry');
+    const [path] = paths([entry.path], 'host path');
+    requireInventory(path.startsWith('hosts/'), `host source must be in hosts/: ${path}.`);
+    const imports = records(entry.imports === undefined ? [] : entry.imports, `${path} imports`);
+    const typeImports = records(entry.typeImports === undefined ? [] : entry.typeImports, `${path} type imports`);
+    const dependencies = [...imports, ...typeImports];
+    requireInventory(new Set(dependencies).size === dependencies.length &&
+      dependencies.every((specifier) => typeof specifier === 'string' &&
+        (relativeSpecifier.test(specifier) || externalSpecifier.test(specifier))),
+    `register distinct module specifiers for ${path}.`);
+    add(path, 'host');
+    Object.assign(roles.get(path), { imports: new Set(imports), typeImports: new Set(typeImports) });
   }
   requireInventory(steps.size > 0 && steps.size === legacy.size && workflows.size > 0,
     'every owner-registered step must be enrolled, and at least one workflow is required.');
@@ -165,9 +188,7 @@ function sourceInventory(root, roles, findings) {
 }
 
 function applicationModule(path, specifier, modules) {
-  if (!/^\.\.?\/(?:[A-Za-z0-9_.-]+\/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*\.(?:ts|mts|mjs|js)$/u.test(specifier)) {
-    return undefined;
-  }
+  if (!relativeSpecifier.test(specifier)) return undefined;
   const canonical = posix.normalize(posix.join(posix.dirname(path), specifier));
   const expected = posix.relative(posix.dirname(path), canonical);
   if (specifier !== (expected.startsWith('../') ? expected : `./${expected}`)) return undefined;
@@ -191,11 +212,13 @@ function importPermitted(module, target, typeOnly) {
   if (role === 'declaration') return target.role === 'declaration';
   if (role === 'workflow') return target.role === 'declaration' || !typeOnly && target.role === 'handler';
   if (role === 'adapter') return ['workflow', 'adapter'].includes(target.role) || typeOnly && target.role === 'declaration';
+  if (role === 'host') return ['workflow', 'adapter', 'host'].includes(target.role) || typeOnly && target.role === 'declaration';
   if (role === 'unit' || role === 'unit support') {
     return owner === target.owner && ['handler', 'unit support'].includes(target.role) ||
       typeOnly && target.role === 'declaration';
   }
   if (role === 'acceptance') return ['workflow', 'declaration', 'adapter'].includes(target.role);
+  if (role === 'integration') return ['workflow', 'declaration', 'adapter', 'host', 'verification'].includes(target.role);
   return true;
 }
 
@@ -214,6 +237,9 @@ function externalPermitted(role, target, names, typeOnly) {
       frameworkExports.has(target);
   }
   if (role === 'verification') return target.startsWith('node:') || frameworkExports.has(target);
+  if (role === 'integration') {
+    return target.startsWith('node:') || frameworkExports.has(target) || target === inspectorFilesystem;
+  }
   if (role === 'adapter' && target === 'hono') return !typeOnly && names.every((name) => name === 'Hono');
   const allowed = {
     declaration: ['ArtifactDefinition', 'defineArtifact'],
@@ -228,7 +254,7 @@ function imports(module, modules) {
   for (const statement of module.source.statements) {
     if (!ts.isImportDeclaration(statement)) continue;
     const { moduleSpecifier: specifier, importClause: clause } = statement;
-    const isTest = ['unit', 'unit support', 'acceptance', 'verification'].includes(module.role);
+    const isTest = ['unit', 'unit support', 'acceptance', 'integration', 'verification'].includes(module.role);
     if (!ts.isStringLiteral(specifier) || !clause || statement.attributes ||
         clause.namedBindings && !ts.isNamedImports(clause.namedBindings) ||
         clause.name && !isTest) {
@@ -242,11 +268,16 @@ function imports(module, modules) {
       })) ?? []),
     ];
     const file = applicationModule(module.path, specifier.text, modules);
-    const external = frameworkExports.has(specifier.text) || specifier.text.startsWith('node:') ||
-      specifier.text === 'hono' ? specifier.text : undefined;
-    if (bindings.length === 0 || !bindings.every(({ name, typeOnly }) => file
-      ? importPermitted(module, modules.get(file), typeOnly)
-      : external !== undefined && externalPermitted(module.role, external, [name], typeOnly))) {
+    const external = externalSpecifier.test(specifier.text) ? specifier.text : undefined;
+    function permitted({ name, typeOnly }) {
+      if (module.role === 'host') {
+        return (module.imports.has(specifier.text) || typeOnly && module.typeImports.has(specifier.text)) &&
+          (file ? importPermitted(module, modules.get(file), typeOnly) : external !== undefined);
+      }
+      return file ? importPermitted(module, modules.get(file), typeOnly)
+        : external !== undefined && externalPermitted(module.role, external, [name], typeOnly);
+    }
+    if (bindings.length === 0 || !bindings.every(permitted)) {
       module.report(statement, `Import only approved modules for ${module.role}: ${specifier.text}.`);
       continue;
     }
@@ -278,7 +309,9 @@ function inspectSyntax(module) {
     if (ts.isExportDeclaration(node) || ts.isImportEqualsDeclaration(node) || ts.isImportTypeNode(node) ||
         ts.isModuleDeclaration(node) || node.kind === ts.SyntaxKind.DeclareKeyword ||
         (!unrestrictedVerification(module) && node.kind === ts.SyntaxKind.ImportKeyword) ||
-        (!unrestrictedVerification(module) && module.role !== 'acceptance' && ts.isMetaProperty(node))) {
+        (!unrestrictedVerification(module) && !['acceptance', 'integration', 'host'].includes(module.role) && ts.isMetaProperty(node)) ||
+        (module.role === 'host' && ts.isCallExpression(node) && ts.isIdentifier(node.expression) &&
+          ['require', 'eval', 'Function'].includes(node.expression.text))) {
       report(node, 'Use approved static imports and named declarations without import aliases, re-exports, or ambient declarations.');
     }
     ts.forEachChild(node, visit);
@@ -347,14 +380,16 @@ export function lintApplication(root, { inventory } = {}) {
       }
     }
     for (const module of modules.values()) {
-      if (module.role !== 'acceptance') continue;
-      inspectAcceptance(module, modules, applicationModule);
+      if (module.role !== 'acceptance' && module.role !== 'integration') continue;
+      if (module.role === 'acceptance') inspectAcceptance(module, modules, applicationModule);
       const closure = reachable(module, modules);
-      for (const [path, { acceptance }] of workflows) {
-        if (acceptance.includes(module.path) && !closure.has(path)) {
-          module.report(0, `Acceptance suite must have a static dependency on its registered workflow ${path}.`);
-        } else if (closure.has(path) && !acceptance.includes(module.path)) {
-          module.report(0, `Acceptance suite must enroll under every reachable workflow: ${path}.`);
+      const label = module.role === 'acceptance' ? 'Acceptance' : 'Integration';
+      for (const [path, workflow] of workflows) {
+        const suites = workflow[module.role];
+        if (suites.includes(module.path) && !closure.has(path)) {
+          module.report(0, `${label} suite must have a static dependency on its registered workflow ${path}.`);
+        } else if (closure.has(path) && !suites.includes(module.path)) {
+          module.report(0, `${label} suite must enroll under every reachable workflow: ${path}.`);
         }
       }
     }

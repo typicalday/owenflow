@@ -18,8 +18,10 @@ const { values } = parseArgs({
     'smoke-only': { type: 'boolean' },
   },
 });
-assert.ok(!values['smoke-only'] || !values.suite, 'Use --suite or --smoke-only.');
+assert.ok(!(values['smoke-only'] && values.suite), 'Use --smoke-only on its own.');
 const fullExamples = !values['smoke-only'] && !values.suite;
+const recordingSuite = 'tests/recording.test.mjs';
+const checksInspector = fullExamples || values.suite?.includes(recordingSuite);
 const examplesMode = fullExamples ? 'full' : 'selective';
 const retained = values.retain === undefined ? undefined : resolve(values.retain);
 if (retained !== undefined) {
@@ -69,10 +71,21 @@ try {
   assert.deepEqual(manifest.dependencies, pkg.dependencies);
   assert.ok(files.has('README.md'), 'Missing README.md');
   assert.ok(files.has('LICENSE'), 'Missing LICENSE');
+  const recordingSchema = 'dist/src/recording/invocation-record.schema.json';
+  assert.ok(files.has(recordingSchema), 'Missing portable recording schema');
   for (const file of files) {
-    assert.match(file, /^(?:README\.md|LICENSE|package\.json|dist\/src\/(?:core|verification)\/.+\.(?:js|d\.ts)|tools\/(?:adapter-isolation|application-isolation|check|check-selection|declaration-isolation|npm-dependency-tree|test-isolation|policy|step-boundaries|step-dependency-report|step-scope)\.mjs)$/);
+    if (file === recordingSchema) continue;
+    if (file.startsWith('dist/src/')) {
+      const source = file.slice('dist/'.length).replace(/\.(?:js|d\.ts)$/u, '.ts');
+      assert.ok(existsSync(join(root, source)), `Packed build output has no current source: ${file}`);
+    }
+    assert.match(file, /^(?:README\.md|LICENSE|package\.json|dist\/src\/(?:core|recording|adapters\/r2|verification)\/.+\.(?:js|d\.ts)|tools\/(?:adapter-isolation|application-isolation|check|check-selection|declaration-isolation|npm-dependency-tree|test-isolation|policy|step-boundaries|step-dependency-report|step-scope)\.mjs)$/);
   }
   for (const target of Object.values(pkg.exports)) {
+    if (typeof target === 'string') {
+      assert.ok(files.has(target.slice(2)), `Missing exported file ${target}`);
+      continue;
+    }
     assert.ok(files.has(target.types.slice(2)), `Missing declaration ${target.types}`);
     assert.ok(files.has(target.default.slice(2)), `Missing module ${target.default}`);
   }
@@ -81,6 +94,8 @@ try {
   assert.ok(files.has(pkg.bin['owenflow-policy']));
   assert.equal(pkg.bin['owenflow-check'], 'tools/check.mjs');
   assert.ok(files.has(pkg.bin['owenflow-check']));
+  assert.equal(pkg.bin['owenflow-inspect'], undefined);
+  assert.equal(pkg.exports['./adapters/filesystem'], undefined);
   for (const module of ['step-dependency-report', 'npm-dependency-tree']) {
     assert.ok(files.has(`tools/${module}.mjs`), `Missing dependency reporting module ${module}`);
   }
@@ -96,6 +111,14 @@ try {
   for (const dependency of ['hono', 'typescript']) {
     assert.ok(!existsSync(join(app, 'node_modules', dependency)));
   }
+  const inspectorBin = join(app, 'node_modules/.bin/owenflow-inspect');
+  assert.ok(!existsSync(inspectorBin), 'The core installation exposed the optional inspector command');
+  // Run the portable probe in the core-only consumer.
+  const installedProbe = join(app, 'recording-consumer.mjs');
+  cpSync(join(root, '.dev/fixtures/recording-consumer.mjs'), installedProbe);
+  run(installedProbe, [], scratch);
+
+  rmSync(installedProbe);
   run(npm, [
     'install', '--save-dev', '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock',
     tarball, 'typescript@5.9.3',
@@ -195,20 +218,94 @@ console.log(JSON.stringify({ text, status: result.trace[1]?.status, selected: pl
   run(tsc, ['--module', 'NodeNext', '--target', 'ES2023', '--strict', '--outDir', 'dist', 'consumer.mts'], app, 'inherit');
   run(join(app, 'dist/consumer.mjs'), [], app, 'inherit');
 
+  let inspectorTarball;
+  if (checksInspector) {
+    const [inspector] = JSON.parse(run(npm, [
+      'pack', '--workspace', '@typicalday/owenflow-inspect', '--json', '--pack-destination', scratch,
+    ], root));
+    assert.equal(inspector.name, '@typicalday/owenflow-inspect');
+    assert.equal(inspector.filename, `typicalday-owenflow-inspect-${pkg.version}.tgz`);
+    inspectorTarball = join(scratch, inspector.filename);
+    const inspectorDigest = sha256(readFileSync(inspectorTarball));
+    const inspectorManifest = JSON.parse(execFileSync('tar', [
+      '-xOzf', inspectorTarball, 'package/package.json',
+    ], { encoding: 'utf8' }));
+    assert.equal(inspectorManifest.name, inspector.name);
+    assert.equal(inspectorManifest.version, pkg.version);
+    assert.equal(inspectorManifest.license, 'Apache-2.0');
+    assert.deepEqual(inspectorManifest.publishConfig, manifest.publishConfig);
+    assert.deepEqual(inspectorManifest.peerDependencies, { [pkg.name]: pkg.version });
+    assert.equal(inspectorManifest.dependencies, undefined);
+    assert.deepEqual(inspectorManifest.bin, { 'owenflow-inspect': 'cli.mjs' });
+    assert.deepEqual(inspectorManifest.exports, {
+      './filesystem': { types: './filesystem/store.d.mts', default: './filesystem/store.mjs' },
+    });
+    assert.deepEqual(inspector.files.map(({ path }) => path).sort(), [
+      'LICENSE', 'README.md', 'cli.mjs', 'filesystem/store.d.mts', 'filesystem/store.mjs',
+      'package.json', 'server.mjs', 'ui/app.mjs', 'ui/dom.mjs', 'ui/graph.mjs',
+      'ui/index.html', 'ui/record.mjs', 'ui/style.css',
+    ]);
+
+    const local = join(scratch, 'local-inspector');
+    mkdirSync(local);
+    writeFileSync(join(local, 'package.json'), JSON.stringify({ name: 'owenflow-inspector-check', private: true, type: 'module' }));
+    run(npm, [
+      'install', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock',
+      tarball, inspectorTarball,
+    ], local);
+    const localInstalled = JSON.parse(run(npm, ['ls', '--omit=dev', '--all', '--json'], local));
+    assert.deepEqual(Object.keys(localInstalled.dependencies).sort(), [pkg.name, inspector.name]);
+    assert.equal(localInstalled.dependencies[inspector.name].dependencies[pkg.name].version, pkg.version);
+    const localBin = join(local, 'node_modules/.bin/owenflow-inspect');
+    assert.match(run(localBin, ['--help'], local), /owenflow-inspect/);
+    const localProbe = join(local, 'recording-consumer.mjs');
+    cpSync(join(root, '.dev/fixtures/recording-consumer.mjs'), localProbe);
+    run(localProbe, [localBin], local);
+    writeFileSync(join(local, 'filesystem-consumer.mts'), `
+import type { RecordingSink } from "@typicalday/owenflow/recording";
+import { fileRecordingSink, listRecordings } from "@typicalday/owenflow-inspect/filesystem";
+import type { RecordingSummary } from "@typicalday/owenflow-inspect/filesystem";
+
+const sink: RecordingSink = fileRecordingSink("recordings");
+const list: Promise<RecordingSummary[]> = listRecordings("recordings");
+void [sink, list];
+`);
+    run(tsc, ['--module', 'NodeNext', '--target', 'ES2023', '--strict', '--noEmit', 'filesystem-consumer.mts'], local, 'inherit');
+    assert.equal(sha256(readFileSync(inspectorTarball)), inspectorDigest, 'The inspector tarball changed during the package checks.');
+    console.log(`Verified ${inspector.name}@${inspector.version} with the isolated filesystem sink and inspector CLI.`);
+  } else {
+    console.log('Installed inspector package deferred by repository selection.');
+  }
+
   if (!values['smoke-only']) {
-    const createOrder = join(scratch, 'create-order');
+    const createOrder = join(scratch, 'order-fixture');
     const orderSource = join(root, 'examples/create-order');
     const ignored = new Set(['node_modules', 'dist', '.git']);
     cpSync(orderSource, createOrder, {
       recursive: true,
       filter: (file) => !relative(orderSource, file).split('/').some((part) => ignored.has(part)),
     });
-    writeFileSync(join(createOrder, 'package.json'), JSON.stringify({ name: 'create-order-check', private: true, type: 'module' }));
+    if (!existsSync(join(createOrder, 'package.json'))) {
+      writeFileSync(join(createOrder, 'package.json'), JSON.stringify({ name: 'create-order-check', private: true, type: 'module' }));
+    }
     const orderBase = fullExamples ? commitFixture(createOrder, ['.']) : undefined;
-    run(npm, [
-      'install', '--no-save', '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock',
-      tarball, `hono@${pkg.devDependencies.hono}`, `@types/node@${pkg.devDependencies['@types/node']}`,
+    const installOrder = (...additional) => run(npm, [
+      'install', '--no-save', '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock', tarball, ...additional,
     ], createOrder);
+    if (checksInspector) {
+      installOrder();
+      assert.ok(!existsSync(join(createOrder, 'node_modules/@typicalday/owenflow-inspect')));
+      assert.ok(!existsSync(join(createOrder, 'node_modules/hono')));
+      const { order, receipt } = await import('../examples/create-order/tests/order-cases.mjs');
+      const result = run('--disable-warning=ExperimentalWarning', [
+        '--experimental-strip-types', 'hosts/cli.ts', JSON.stringify(order),
+      ], createOrder);
+      assert.deepEqual(JSON.parse(result), receipt);
+    }
+    installOrder(
+      `hono@${pkg.devDependencies.hono}`, `@types/node@${pkg.devDependencies['@types/node']}`,
+      ...(inspectorTarball === undefined ? [] : [inspectorTarball]),
+    );
 
     const orderInventory = JSON.parse(readFileSync(join(createOrder, '.owenflow-policy.json'), 'utf8'));
     const orderSuites = fullSuites(createOrder);
@@ -218,7 +315,9 @@ console.log(JSON.stringify({ text, status: result.trace[1]?.status, selected: pl
     if (fullExamples) {
       run(tsc, [
         '--module', 'NodeNext', '--target', 'ES2023', '--strict', '--types', 'node',
-        '--rewriteRelativeImportExtensions', '--outDir', 'dist', 'cli.ts', 'http.ts',
+        '--exactOptionalPropertyTypes', '--noUncheckedIndexedAccess', '--verbatimModuleSyntax', '--erasableSyntaxOnly',
+        '--rewriteRelativeImportExtensions', '--outDir', 'dist',
+        'hosts/http.ts', 'hosts/cli.ts',
         ...orderChecks.filter((file) => file.endsWith('.ts')),
       ], createOrder, 'inherit');
       run(check, ['--full', '--base', orderBase], createOrder, 'inherit');
@@ -235,10 +334,13 @@ console.log(JSON.stringify({ text, status: result.trace[1]?.status, selected: pl
       const baseRatePath = join(createOrder, baseRate);
       const baseRateSource = readFileSync(baseRatePath, 'utf8');
       writeFileSync(baseRatePath, `// Candidate reusable step edit\n${baseRateSource}`);
-      const selected = run(check, ['--base', orderBase], createOrder);
+      const selected = run(check, ['--base', orderBase, '--plan'], createOrder);
       assert.match(selected, /Verification mode: selective/u);
       assert.deepEqual([...selected.matchAll(/^Run (\S+) —/gmu)].map(([, file]) => file), [
         'domains/delivery/steps/calculate-base-rate/run.test.ts',
+        'tests/cli.test.mjs',
+        'tests/http.test.mjs',
+        'tests/recording.test.mjs',
         'workflows/delivery-check/delivery-check.test.ts',
         'workflows/order/order.test.mjs',
       ]);

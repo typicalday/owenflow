@@ -1,5 +1,5 @@
 import { runWorkflow } from '@typicalday/owenflow';
-import type { TraceEvent } from '@typicalday/owenflow';
+import type { InvocationRecorder, TraceEvent } from '@typicalday/owenflow';
 import { orderWorkflow } from './workflows/order/workflow.ts';
 
 const sampleOffer = { unitPriceCents: 450 };
@@ -11,6 +11,7 @@ const sampleStock = {
 export async function createOrder(request: unknown, options?: {
   readonly signal?: AbortSignal;
   readonly onTrace?: (event: TraceEvent) => void | PromiseLike<void>;
+  readonly recording?: InvocationRecorder;
 }) {
   const { outputs } = await runWorkflow(orderWorkflow, {
     ...options,

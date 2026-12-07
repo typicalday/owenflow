@@ -9,7 +9,7 @@ Two notebooks cost 900 cents. Standard delivery costs 200 cents. With a purchase
 ```sh
 npm ci --ignore-scripts
 npm run build
-node --experimental-strip-types examples/create-order/cli.ts '{
+node --experimental-strip-types examples/create-order/hosts/cli.ts '{
   "orderId": "example-order", "sku": "sample-notebook", "quantity": 2,
   "destination": "metro", "service": "standard", "maxTotalCents": 1100
 }'
@@ -36,6 +36,10 @@ flowchart LR
 
 Compare the [order graph](examples/create-order/workflows/order/workflow.ts) with the [delivery-check graph](examples/create-order/workflows/delivery-check/workflow.ts) to see the same domain step in two compositions. See the [order application](examples/create-order/README.md) for the complete bindings, sample receipt, and Hono route. Use Node.js 22.13 or later.
 
+## Inspect a run
+
+Open an order that returned HTTP 409 and follow its receipt back to the calculated total and the customer's purchase limit. The optional inspector runs locally and reads the same v1 document a Cloudflare Worker can write to R2. [Inspect a local order](examples/create-order/README.md#inspect-a-recorded-order)
+
 ## Change one decision
 
 A step has a protected contract, a private implementation, and unit tests that supply input artifacts. Business logic and constants stay with that step. If several steps need a result, their workflows register the producer and bind its artifact. Workflow code assembles steps. Handler code cannot import another handler or a parent workflow's logic.
@@ -51,6 +55,19 @@ npm run check:full
 In an application using the installed package, run `owenflow-check` from its root. Pass `--plan` to see which suites the diff selects, or `--full` to run every enrolled suite. [Application verification guide](docs/trusted-pr-scope.md#verify-an-application)
 
 On an npm lockfile change, the CLI also shows which steps reach changed package versions through their runtime imports. Lockfile changes still select the full suite. [Read a dependency report](docs/trusted-pr-scope.md#understand-a-dependency-upgrade)
+
+## Where a change belongs
+
+| To change… | Open |
+| --- | --- |
+| What the delivery rate step promises | [Its contract](examples/create-order/domains/delivery/steps/calculate-base-rate/contract.ts) |
+| How the delivery rate is calculated | [Its handler](examples/create-order/domains/delivery/steps/calculate-base-rate/run.ts) and [private tariff](examples/create-order/domains/delivery/steps/calculate-base-rate/rates.ts) |
+| Who consumes that rate when placing an order | [Order workflow bindings](examples/create-order/workflows/order/workflow.ts) |
+| When a step can run | [In-memory workflow engine](src/core/workflow.ts) |
+| What a live step event contains | [Engine trace types](src/core/trace.ts) |
+| What gets recorded and how a viewer reads it | [Invocation recorder](src/recording/recorder.ts) and [persisted-format decoder](src/recording/format.ts) |
+| How a receipt maps to HTTP 201 or 409 | [Order HTTP host](examples/create-order/hosts/http.ts) |
+| How a recording is written to R2 or disk | [R2 sink in core](src/adapters/r2/index.ts) or [filesystem sink in the optional inspector](packages/inspect/filesystem/store.mjs) |
 
 ## Examples and references
 

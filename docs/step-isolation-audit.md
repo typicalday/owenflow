@@ -1,5 +1,7 @@
 # Independent audit of step isolation
 
+This audit follows the design through implementation. The [implementation re-review](#implementation-re-review-december-5-2026) records the final decision on selective testing.
+
 **Disposition. Revise before enabling selective CI across workflows.** The proposed ownership rule, whole-step reuse, and immutable artifact edges support the objective. The main correctness issue is which workflow claims must run after a private edit. The current example happens to put every step upstream of its final decision.
 
 The original review covered the proposal snapshot available with `git show cc8894e:docs/step-isolation-proposal.md`, the graph compiler and runner, trusted step policy, verification planner, and create-order example. The findings below distinguish observed behavior from proposed admission tests.

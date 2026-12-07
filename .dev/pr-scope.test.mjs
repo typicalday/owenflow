@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import test from 'node:test';
@@ -27,7 +27,7 @@ const approval = {
 };
 
 function fixture({
-  files = [edit], reviews = [], platformApproverIds = [], stepTasks = [], headMode = '100644',
+  files = [edit], reviews = [], delegatedPaths = [step], platformApproverIds = [], stepTasks = [], headMode = '100644',
   latest = {}, changedFiles = files.length, truncated = false,
 } = {}) {
   const requests = [];
@@ -63,7 +63,7 @@ function fixture({
     requests,
     run: () => decidePullRequestScope({
       repository, number: 14, base, head,
-      policy: { delegatedPaths: [step], stepTasks, platformApproverIds },
+      policy: { delegatedPaths, stepTasks, platformApproverIds },
       get: async (path) => {
         requests.push(path);
         assert.ok(routes.has(path), `Unexpected request ${path}`);
@@ -72,6 +72,21 @@ function fixture({
     }),
   };
 }
+
+test('owner review covers every path except the exact delegated implementations', () => {
+  const policy = JSON.parse(readFileSync(new URL('./pr-scope-policy.json', import.meta.url), 'utf8'));
+  const owners = readFileSync(new URL('../.github/CODEOWNERS', import.meta.url), 'utf8')
+    .split('\n').map((line) => line.trim()).filter((line) => line && !line.startsWith('#'));
+  assert.deepEqual(owners, ['* @alexattd', ...policy.delegatedPaths.map((path) => `/${path}`)]);
+});
+
+test('a contract or unit suite cannot be enrolled as a delegated handler', async () => {
+  for (const file of ['contract.ts', 'run.test.ts']) {
+    const path = step.replace('run.ts', file);
+    await assert.rejects(fixture({ delegatedPaths: [path], files: [{ filename: path, status: 'modified' }] }).run(),
+      /invalid delegatedPaths/);
+  }
+});
 
 test('existing delegated step-only change checks regular files on merge base and head', async () => {
   const { run, requests } = fixture();
@@ -90,10 +105,24 @@ test('designated task may edit precisely its assigned step by its assigned autho
   }).run(), /Designated step task/);
 });
 
-test('ordinary platform edits and first step additions go to standard branch review', async () => {
-  const files = [{ filename: '.dev/pr-scope-policy.json', status: 'modified' },
-    { filename: 'examples/normalize-message/steps/added.ts', status: 'added' }];
-  assert.deepEqual(await fixture({ files }).run(), { kind: 'standard-branch-review' });
+test('changes to written guidance follow the platform approval rule', async () => {
+  const files = [documentation, { filename: 'docs/getting-started.md', status: 'added' }];
+  await assert.rejects(fixture({ files }).run(), /No platform reviewers/);
+});
+
+test('platform ownership applies to new files, controls and moves in either direction', async () => {
+  for (const path of ['.github/workflows/checks.yml', '.github/CODEOWNERS', '.dev/pr-scope-policy.json',
+    'examples/create-order/hosts/capture-profiles.mjs', 'tools/check-selection.mjs', 'examples/app/.owenflow-policy.json',
+    'examples/app/steps/new/run.ts', 'examples/app/steps/existing/contract.ts', 'new-layer/control.ts']) {
+    for (const file of [{ filename: path, status: 'added' }, { filename: path, status: 'removed' },
+      { filename: 'docs/old.md', previous_filename: path, status: 'renamed' },
+      { filename: path, previous_filename: 'docs/old.md', status: 'renamed' }]) {
+      const files = [file];
+      await assert.rejects(fixture({ files, platformApproverIds: [reviewer] }).run(), /independent trusted reviewer/);
+      assert.equal((await fixture({ files, reviews: [approval], platformApproverIds: [reviewer] }).run()).kind,
+        'approved-platform-change');
+    }
+  }
 });
 
 for (const [name, files] of [
@@ -105,13 +134,13 @@ for (const [name, files] of [
   ['edit more than one step', [edit, { ...edit, filename: 'examples/normalize-message/steps/second.ts' }]],
 ]) {
   test(`existing step scope denies ${name} with no configured independent reviewer`, async () => {
-    await assert.rejects(fixture({ files }).run(), /widens an existing step change/);
+    await assert.rejects(fixture({ files }).run(), /No platform reviewers/);
   });
 }
 
 test('a symlink or executable cannot pass as a step-only change', async () => {
   for (const headMode of ['120000', '100755']) {
-    await assert.rejects(fixture({ headMode }).run(), /widens an existing step change/);
+    await assert.rejects(fixture({ headMode }).run(), /No platform reviewers/);
   }
 });
 
@@ -146,7 +175,7 @@ test('fails closed on stale, incomplete, or structurally ambiguous metadata', as
 
 test('looks beyond the first page for an existing step touched by a large PR', async () => {
   const files = Array.from({ length: 100 }, (_, id) => ({ filename: `docs/${id}.md`, status: 'added' }));
-  await assert.rejects(fixture({ files: [...files, edit] }).run(), /widens an existing step change/);
+  await assert.rejects(fixture({ files: [...files, edit] }).run(), /No platform reviewers/);
 });
 
 test('classifies actual Git tree modes for an ordinary edit and a symlink replacement', async (t) => {
@@ -196,5 +225,5 @@ test('classifies actual Git tree modes for an ordinary edit and a symlink replac
   }
 
   assert.deepEqual(await decide(safe), { kind: 'step-only', path: step });
-  await assert.rejects(decide(symlink), /widens an existing step change/);
+  await assert.rejects(decide(symlink), /No platform reviewers/);
 });

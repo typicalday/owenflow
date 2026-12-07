@@ -2,32 +2,35 @@
 
 The **Trusted PR scope decision** job classifies an open PR to `main` using the exact base checkout, the GitHub changed-file list, and Git tree metadata. Its `pull_request_target` workflow runs base code with a read-only Actions token. It uses no repository secrets, dependency installs, cache, PR checkout, or PR code execution. This check governs file scope. The ordinary PR checks exercise the proposed code.
 
-| PR contents | Scope decision |
+| Proposed change | Required decision |
 | --- | --- |
-| PR named in a trusted `stepTasks` entry | The named author must modify exactly the assigned existing step, with the file remaining a regular, non-executable source file. Use a separate PR for platform changes. |
-| Exactly one modified path in `delegatedPaths` | The path must be a regular, non-executable file on the PR merge base and head. |
-| A wider change touching an existing `examples/**/steps/**/*.ts` file | Requires a fresh, explicit approval for the exact PR head from an independent trusted reviewer. Deletes, renames, and relocations use the original path when classifying scope. |
-| No designated task and no existing step touched | Goes through standard branch review. This includes first step additions and a standalone update to the scope policy. |
+| Edit one existing implementation file on the approved delegation list | The gate verifies the exact path and regular file mode on the merge base and head. If the PR has a named assignment, the author and path must also match. |
+| Widen a named agent assignment | The gate rejects the change. Open a separate platform PR for the owner. |
+| Any other change | An independent platform owner must approve the exact commit. This includes a new step, a contract or fixture, capture permissions, CI, dependency or ownership changes, and edits to this guide. |
 
-Use a separate platform PR to introduce a new step and enroll its existing path for subsequent edits. Keep assignments and reviewer IDs in [the base policy](../.dev/pr-scope-policy.json). A task entry has the form `{ "pullRequest": 42, "authorId": 12345, "path": "examples/normalize-message/steps/normalize-message/run.ts" }`. Use the real PR number and immutable GitHub user ID. The decision starts applying when the policy is on the trusted base and the PR run uses that updated base. The normal one-file rule still applies to PRs without a task entry.
+Assignments, delegable paths and reviewer IDs come from the [policy on the target branch](../.dev/pr-scope-policy.json). Each assignment names the PR number, GitHub numeric author ID and implementation path. For example, `{ "pullRequest": 42, "authorId": 12345, "path": "examples/normalize-message/steps/normalize-message/run.ts" }`. A task brief includes the protected contract, the fixtures that demonstrate the decision, and the verification command. Only the implementation path is editable.
 
-The `platformApproverIds` list starts empty. Populate it through protected owner review before using the platform exception. The reviewer must submit an **Approve** review containing exactly `Owenflow platform scope approved for <full PR head SHA>` and must be distinct from the author. After approval, rerun the trusted job for that head. A dismissed or superseded review and an approval on another commit fail when the gate reevaluates. Retain GitHub’s required reviews and stale-approval controls to govern reviews between gate runs. Labels, PR descriptions, author-supplied configuration, and reviews from outside the allowlist cannot authorize widening.
+### Approve a platform change
 
-## Enable after bootstrap
+The configured platform reviewer is `@alexattd` (GitHub user ID `131183872`). Submit an **Approve** review with the body `Owenflow platform scope approved for <full PR head SHA>`. Rerun the trusted scope job for that commit after the review is submitted. A new push needs a fresh approval. A dismissed or superseded approval fails when reevaluated. A named assignment cannot be widened by approval.
 
-1. Merge the base workflow and policy through standard owner review. Keep the workflow, its checker and tests, policy, and CODEOWNERS rules under required platform-owner review.
-2. Run a new PR event after the gate is on `main`. Verify a one-file step edit passes and a step plus a protected file fails. Confirm the run evaluates the displayed PR head and that a candidate-defined job with the same name cannot satisfy the configured requirement.
-3. Prefer the organization or enterprise **Require workflows to pass** rule for binding the intended workflow. If using repository required checks, verify GitHub associates this specific job to the current PR head and the expected check source, and use protected review for workflow changes. Until these settings and live checks are verified, use the decision as reviewer evidence. Retain the ordinary PR checks and branch review for code correctness and platform changes.
+Use a separate contributor account or a GitHub App to author agent platform PRs. Keep the reviewer's credentials with the human owner. GitHub cannot distinguish a person from an agent using that person's credentials. With one configured reviewer, a platform PR authored by that reviewer needs a second authorized human reviewer already enrolled on the base. Author separation applies independently of CLA exemptions.
 
-A base or head change during evaluation, an incomplete GitHub file inventory, or unsupported Git metadata fails closed. Update the PR against `main` and rerun for the latest head if its event is stale. Merge queue enforcement for this policy requires a separately verified merge-group design before activation.
+### Activate on GitHub
 
-Run the local decision fixtures with `node --test .dev/pr-scope.test.mjs`. The [local checkout guard](../.dev/check-step-scope.mjs) remains available to scope a developer or agent before opening a PR.
+The new policy starts applying after it lands on the base branch and a PR uses that updated base. Keep **Trusted PR scope decision** required, along with the ordinary checks. The [CODEOWNERS file](../.github/CODEOWNERS) assigns new paths to the owner by default. Its single-file exception mirrors the delegated implementation. Keep native required Code Owner reviews and dismissal of stale approvals enabled to enforce ownership between gate evaluations. Confirm the author and reviewer have distinct identities before turning on required reviews.
 
-GitHub documents event behavior, check eligibility, and the organization or enterprise required-workflow rule. [Pull request target security](https://docs.github.com/en/actions/reference/security/securely-using-pull_request_target) · [Required status check behavior](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks) · [Ruleset workflows](https://docs.github.com/en/enterprise-cloud@latest/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/troubleshooting-rules#troubleshooting-ruleset-workflows)
+For a consuming application, put its own human or team in `.github/CODEOWNERS`, starting with `* @your-org/workflow-owners`. Add an ownerless exact-path line only for each implementation you intend to delegate. Keep contracts, test fixtures, lockfiles, capture settings, CI and the ownership file itself covered by the default. Enable required Code Owner reviews on the target branch, then use the installed scope check below to restrict an individual assignment to its approved path. Ownership is configured in each application repository.
+
+Verify the hosted rules with a one-file step PR and a separate PR changing a protected fixture. The former should pass scope, and the latter should require the human owner. Prefer the organization's **Require workflows to pass** rule where available. With a repository required check, verify that the intended workflow supplies the check for the current head and protect workflow files with native owner review. The scope gate evaluates ordinary PRs to `main`. A merge queue requires separate verification. [GitHub Code Owners](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/about-code-owners) · [Required workflows](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-rulesets/available-rules-for-rulesets)
+
+Run the local decision fixtures with `node --test .dev/pr-scope.test.mjs`.
 
 ## Verify an application
 
 The application owner enrolls the production handlers, their private source files, declarations, workflows, adapters, unit suites, and acceptance suites in `.owenflow-policy.json`. Start from the [order application's complete inventory](../examples/create-order/.owenflow-policy.json). Each workflow names the handlers it registers. A reusable domain step is owned once and may be registered in more than one workflow.
+
+Applications with transport hosts list each executable under `isolation.hosts`, inside the application's `hosts/` directory. Each entry names its allowed runtime and type-only imports. Steps cannot import a host. Enroll a CLI, HTTP, or recording test in its workflow's `integration` list so a change to a producer selects the host cases for that workflow. The [order inventory](../examples/create-order/.owenflow-policy.json) shows the exact file layout and grants.
 
 Install the Owenflow package and TypeScript in the verification environment and run from the application root. Keep the CI installation and baseline under owner control.
 

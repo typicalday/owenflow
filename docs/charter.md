@@ -14,6 +14,12 @@ A developer should be able to explain a request from its workflow, a single deci
 
 A workflow reuses a domain or application step by importing its public contract and entry point. A handler cannot reach into that step or call a parent utility. If two steps need the same rate, assemble the rate-producing step and wire its artifact to both. A private value used by only one step stays inside it. A changed rate can change a later business outcome while every consumer continues to honor its contract.
 
+## Where files belong
+
+Keep a runnable example together under `examples/<application>/`, including its entry points, workflows, sample inputs, tests and walkthrough. Put package-specific source and tests with the package that ships the capability. Repository verification owns the probes that install packages or run the same example in another environment. Repository lint flags JavaScript and TypeScript outside the approved source directories.
+
+Name an implementation for the operation or contract a reader is looking for. A public package export can point directly at a named implementation file. Inside a step directory the directory already names the decision, so its three standard files are `contract.ts`, `run.ts`, and `run.test.ts`. During review, trace one ordinary change from the README to the file that owns it and check that its test can be found from there.
+
 ## Engineering requirements
 
 - Reject missing producers, duplicate producers and cycles at graph admission. Validate inputs and the complete set of a step's outputs before publication.

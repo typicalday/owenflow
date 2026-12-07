@@ -1,0 +1,5 @@
+# New paths belong to the platform owner until explicitly delegated.
+* @alexattd
+
+# Keep exact implementation-only exceptions aligned with .dev/pr-scope-policy.json.
+/examples/normalize-message/steps/normalize-message/run.ts

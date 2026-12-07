@@ -1,0 +1,44 @@
+{
+  "name": "@typicalday/owenflow-inspect",
+  "version": "0.1.0-rc.3",
+  "license": "Apache-2.0",
+  "publishConfig": {
+    "access": "public",
+    "tag": "next"
+  },
+  "homepage": "https://github.com/typicalday/owenflow#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/typicalday/owenflow.git",
+    "directory": "packages/inspect"
+  },
+  "bugs": {
+    "url": "https://github.com/typicalday/owenflow/issues"
+  },
+  "type": "module",
+  "engines": {
+    "node": ">=22.13.0"
+  },
+  "description": "Local filesystem recordings and a read-only workflow inspector for Owenflow",
+  "peerDependencies": {
+    "@typicalday/owenflow": "0.1.0-rc.3"
+  },
+  "devDependencies": {
+    "@typicalday/owenflow": "file:../.."
+  },
+  "exports": {
+    "./filesystem": {
+      "types": "./filesystem/store.d.mts",
+      "default": "./filesystem/store.mjs"
+    }
+  },
+  "files": [
+    "cli.mjs",
+    "server.mjs",
+    "filesystem",
+    "ui"
+  ],
+  "bin": {
+    "owenflow-inspect": "cli.mjs"
+  }
+}

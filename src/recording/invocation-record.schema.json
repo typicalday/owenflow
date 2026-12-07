@@ -1,0 +1,479 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Owenflow invocation record v1",
+  "type": "object",
+  "properties": {
+    "schemaVersion": {"const": 1},
+    "invocationId": {"$ref": "#/$defs/uuid"},
+    "startedAt": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "entrypoint": {"$ref": "#/$defs/staticLabel"},
+    "workflowName": {"$ref": "#/$defs/staticLabel"},
+    "workflowRevision": {"$ref": "#/$defs/staticLabel"},
+    "graph": {"$ref": "#/$defs/graph"},
+    "policy": {"$ref": "#/$defs/policy"},
+    "runId": {
+      "anyOf": [
+        {"$ref": "#/$defs/uuid"},
+        {"type": "null"}
+      ]
+    },
+    "events": {
+      "type": "array",
+      "items": {"$ref": "#/$defs/event"},
+      "minItems": 2
+    },
+    "outcome": {"$ref": "#/$defs/outcome"}
+  },
+  "required": [
+    "schemaVersion",
+    "invocationId",
+    "startedAt",
+    "entrypoint",
+    "workflowName",
+    "workflowRevision",
+    "graph",
+    "policy",
+    "runId",
+    "events",
+    "outcome"
+  ],
+  "additionalProperties": false,
+  "if": {
+    "properties": {
+      "policy": {
+        "properties": {
+          "mode": {"const": "metadata"}
+        }
+      }
+    }
+  },
+  "then": {
+    "properties": {
+      "events": {
+        "items": {
+          "if": {
+            "properties": {
+              "kind": {"const": "artifacts-committed"}
+            }
+          },
+          "then": {
+            "properties": {
+              "artifacts": {
+                "items": {
+                  "properties": {
+                    "capture": {
+                      "properties": {
+                        "status": {"const": "omitted"}
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "identifier": {
+      "type": "string",
+      "pattern": "^[A-Za-z][A-Za-z0-9_.-]*$"
+    },
+    "staticLabel": {
+      "type": "string",
+      "pattern": "^[A-Za-z0-9/][A-Za-z0-9._:/ {}-]{0,159}$"
+    },
+    "uuid": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+    },
+    "artifactId": {
+      "type": "string",
+      "minLength": 1,
+      "description": "Opaque identifier for an artifact occurrence within the invocation."
+    },
+    "binding": {
+      "type": "object",
+      "properties": {
+        "port": {"$ref": "#/$defs/identifier"},
+        "artifact": {"$ref": "#/$defs/identifier"}
+      },
+      "required": ["port", "artifact"],
+      "additionalProperties": false
+    },
+    "stepDefinition": {
+      "type": "object",
+      "properties": {
+        "id": {"$ref": "#/$defs/identifier"},
+        "inputs": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/identifier"}
+        },
+        "outputs": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/identifier"}
+        },
+        "inputBindings": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/binding"}
+        },
+        "outputBindings": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/binding"}
+        }
+      },
+      "required": ["id", "inputs", "outputs", "inputBindings", "outputBindings"],
+      "additionalProperties": false
+    },
+    "graph": {
+      "type": "object",
+      "properties": {
+        "artifacts": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/identifier"},
+          "uniqueItems": true
+        },
+        "inputBindings": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/binding"}
+        },
+        "outputBindings": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/binding"}
+        },
+        "steps": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/stepDefinition"}
+        }
+      },
+      "required": ["artifacts", "inputBindings", "outputBindings", "steps"],
+      "additionalProperties": false
+    },
+    "source": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {"const": "seeded"}
+          },
+          "required": ["kind"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {"const": "step"},
+            "stepId": {"$ref": "#/$defs/identifier"}
+          },
+          "required": ["kind", "stepId"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "traceArtifact": {
+      "type": "object",
+      "properties": {
+        "artifactId": {"$ref": "#/$defs/artifactId"},
+        "artifactName": {"$ref": "#/$defs/identifier"},
+        "version": {"const": 1},
+        "source": {"$ref": "#/$defs/source"},
+        "port": {"$ref": "#/$defs/identifier"}
+      },
+      "required": ["artifactId", "artifactName", "version", "source", "port"],
+      "additionalProperties": false
+    },
+    "traceInput": {
+      "type": "object",
+      "properties": {
+        "artifactId": {"$ref": "#/$defs/artifactId"},
+        "artifactName": {"$ref": "#/$defs/identifier"},
+        "version": {"const": 1},
+        "source": {"$ref": "#/$defs/source"},
+        "port": {"$ref": "#/$defs/identifier"},
+        "available": {"type": "boolean"}
+      },
+      "required": ["artifactId", "artifactName", "version", "source", "port", "available"],
+      "additionalProperties": false
+    },
+    "trace": {
+      "type": "object",
+      "properties": {
+        "runId": {"$ref": "#/$defs/uuid"},
+        "stepId": {"$ref": "#/$defs/identifier"},
+        "status": {
+          "enum": ["started", "succeeded", "failed", "skipped", "cancelled"]
+        },
+        "elapsedMs": {
+          "type": "number",
+          "minimum": 0
+        },
+        "waitMs": {
+          "type": "number",
+          "minimum": 0
+        },
+        "durationMs": {
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0
+            },
+            {"type": "null"}
+          ]
+        },
+        "inputs": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/traceInput"}
+        },
+        "outputs": {
+          "type": "array",
+          "items": {"$ref": "#/$defs/traceArtifact"}
+        }
+      },
+      "required": ["runId", "stepId", "status", "elapsedMs", "waitMs", "durationMs", "inputs", "outputs"],
+      "additionalProperties": false
+    },
+    "capture": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "status": {
+              "enum": ["omitted", "limit"]
+            }
+          },
+          "required": ["status"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "status": {"const": "captured"},
+            "value": true,
+            "fields": {
+              "type": "array",
+              "uniqueItems": true,
+              "items": {"type": "string", "minLength": 1}
+            }
+          },
+          "required": ["status", "value"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "recordedArtifact": {
+      "type": "object",
+      "properties": {
+        "artifactId": {"$ref": "#/$defs/artifactId"},
+        "artifactName": {"$ref": "#/$defs/identifier"},
+        "version": {"const": 1},
+        "source": {"$ref": "#/$defs/source"},
+        "port": {"$ref": "#/$defs/identifier"},
+        "capture": {"$ref": "#/$defs/capture"}
+      },
+      "required": ["artifactId", "artifactName", "version", "source", "port", "capture"],
+      "additionalProperties": false
+    },
+    "event": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {"const": "invocation-started"},
+            "seq": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "elapsedMs": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "required": ["kind", "seq", "elapsedMs"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {"const": "run-started"},
+            "seq": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "elapsedMs": {
+              "type": "number",
+              "minimum": 0
+            },
+            "runId": {"$ref": "#/$defs/uuid"}
+          },
+          "required": ["kind", "seq", "elapsedMs", "runId"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {"const": "step"},
+            "seq": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "elapsedMs": {
+              "type": "number",
+              "minimum": 0
+            },
+            "trace": {"$ref": "#/$defs/trace"}
+          },
+          "required": ["kind", "seq", "elapsedMs", "trace"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {"const": "artifacts-committed"},
+            "seq": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "elapsedMs": {
+              "type": "number",
+              "minimum": 0
+            },
+            "artifacts": {
+              "type": "array",
+              "items": {"$ref": "#/$defs/recordedArtifact"},
+              "minItems": 1
+            }
+          },
+          "required": ["kind", "seq", "elapsedMs", "artifacts"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {"const": "invocation-finished"},
+            "seq": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "elapsedMs": {
+              "type": "number",
+              "minimum": 0
+            }
+          },
+          "required": ["kind", "seq", "elapsedMs"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "transport": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "kind": {"const": "http"},
+            "status": {
+              "type": "integer",
+              "minimum": 100,
+              "maximum": 599
+            }
+          },
+          "required": ["kind", "status"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "kind": {"const": "cli"},
+            "exitCode": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 255
+            }
+          },
+          "required": ["kind", "exitCode"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "output": {
+      "type": "object",
+      "properties": {
+        "port": {"$ref": "#/$defs/identifier"},
+        "transport": {"$ref": "#/$defs/staticLabel"},
+        "artifactId": {"$ref": "#/$defs/artifactId"}
+      },
+      "required": ["port", "transport", "artifactId"],
+      "additionalProperties": false
+    },
+    "outcome": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "status": {"const": "succeeded"},
+            "transport": {"$ref": "#/$defs/transport"},
+            "outputs": {
+              "type": "array",
+              "items": {"$ref": "#/$defs/output"}
+            }
+          },
+          "required": ["status", "outputs"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "status": {"const": "failed"},
+            "transport": {"$ref": "#/$defs/transport"},
+            "phase": {
+              "enum": ["decode", "input", "step", "encode", "runtime"]
+            }
+          },
+          "required": ["status", "phase"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "status": {"const": "cancelled"},
+            "transport": {"$ref": "#/$defs/transport"},
+            "phase": {"const": "aborted"}
+          },
+          "required": ["status", "phase"],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "policy": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "mode": {"const": "metadata"},
+            "maxBytes": {"const": 0}
+          },
+          "required": ["mode", "maxBytes"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "mode": {
+              "enum": ["selected", "local-debug"]
+            },
+            "maxBytes": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 1048576
+            }
+          },
+          "required": ["mode", "maxBytes"],
+          "additionalProperties": false
+        }
+      ]
+    }
+  }
+}
