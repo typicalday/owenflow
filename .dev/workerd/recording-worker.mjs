@@ -1,8 +1,6 @@
-import { createInvocationRecorder } from '@typicalday/owenflow/recording';
 import { r2RecordingSink } from '@typicalday/owenflow/adapters/r2';
 import normalize from '../../examples/normalize-message/http.ts';
-import { createOrder } from '../../examples/create-order/create-order.ts';
-import { orderWorkflow } from '../../examples/create-order/workflows/order/workflow.ts';
+import { app, createOrderApp } from '../../hosts/create-order/http.ts';
 
 // workerd CI supplies a test double. Local Miniflare can supply a real R2 binding.
 const memory = new Map();
@@ -18,29 +16,28 @@ const fakeBucket = {
 export default {
   async fetch(request, env) {
     const { pathname } = new URL(request.url);
-    if (pathname === '/record-order' && request.method === 'POST') {
-      const recording = createInvocationRecorder({
-        entrypoint: 'POST /record-order',
-        workflowName: 'createOrder',
-        workflowRevision: 'workerd-smoke',
-        workflow: orderWorkflow,
-        policy: { mode: 'selected', artifacts: [{ name: 'order.receipt', fields: ['accepted', 'totalCents'] }], maxBytes: 128 },
-      });
-      const receipt = await createOrder(await request.json(), { recording });
-      const status = receipt.accepted ? 201 : 409;
-      const response = Response.json(receipt, { status, headers: { 'x-owenflow-invocation-id': recording.invocationId } });
+    if (pathname === '/orders') {
+      if (!env.RECORDS && request.headers.get('x-test-record-order') !== 'yes') return app.fetch(request);
       const sink = r2RecordingSink(env.RECORDS ?? fakeBucket);
-      const record = recording.finish({
-        status: 'succeeded', transport: { kind: 'http', status }, outputs: [{ port: 'receipt', transport: 'body' }],
+      const recordedApp = createOrderApp({
+        recording: {
+          policy: {
+            mode: 'selected',
+            artifacts: [{ name: 'order.receipt', fields: ['accepted', 'totalCents'] }],
+            maxBytes: 128,
+          },
+          async save(record) {
+            await sink.write(record);
+            try {
+              await sink.write({ ...record, workflowRevision: 'duplicate' });
+              throw new Error('Duplicate write did not reject');
+            } catch (error) {
+              if (!error.message.startsWith('A recording already exists')) throw error;
+            }
+          },
+        },
       });
-      await sink.write(record);
-      try {
-        await sink.write({ ...record, workflowRevision: 'duplicate' });
-        throw new Error('Duplicate write did not reject');
-      } catch (error) {
-        if (!error.message.startsWith('A recording already exists')) throw error;
-      }
-      return response;
+      return recordedApp.fetch(request);
     }
     const id = /^\/test-records\/([\da-f-]+)$/u.exec(pathname)?.[1];
     if (id && !env.RECORDS) {

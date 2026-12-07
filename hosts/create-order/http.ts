@@ -1,11 +1,19 @@
+import { WorkflowRunError } from '@typicalday/owenflow';
+import type { InvocationOutcome } from '@typicalday/owenflow/recording';
 import { Hono } from 'hono';
-import { createOrder, startInvocation, workflowFailure } from './invocation.mjs';
+import { createOrder, startInvocation } from './invocation.ts';
+import type { RecordingOptions } from './invocation.ts';
+
+interface OrderHttpOptions {
+  readonly execute?: typeof createOrder;
+  readonly recording?: RecordingOptions;
+}
 
 export const invocationHeader = 'x-owenflow-invocation-id';
 const maxBodyBytes = 16 * 1024;
 const bodyTooLarge = Symbol('bodyTooLarge');
 
-async function decodeRequest(request) {
+async function decodeRequest(request: Request): Promise<unknown> {
   const reader = request.body?.getReader();
   if (!reader) throw new SyntaxError('Missing JSON body.');
   const decoder = new TextDecoder();
@@ -25,20 +33,22 @@ async function decodeRequest(request) {
   return JSON.parse(body + decoder.decode());
 }
 
-export function createOrderApp({ policy, save }) {
+export function createOrderApp({ execute = createOrder, recording }: OrderHttpOptions = {}) {
   const app = new Hono();
 
   app.post('/orders', async (context) => {
-    const recorder = startInvocation('POST /orders', policy);
-    context.header(invocationHeader, recorder.invocationId);
+    const recorder = recording && startInvocation('POST /orders', recording.policy);
 
-    async function finish(response, outcome) {
-      await save(recorder.finish({ ...outcome, transport: { kind: 'http', status: response.status } }));
+    async function finish(response: Response, outcome: InvocationOutcome): Promise<Response> {
+      if (recording && recorder) {
+        response.headers.set(invocationHeader, recorder.invocationId);
+        await recording.save(recorder.finish({ ...outcome, transport: { kind: 'http', status: response.status } }));
+      }
       return response;
     }
 
     const { signal } = context.req.raw;
-    let request;
+    let request: unknown;
     try {
       request = await decodeRequest(context.req.raw);
     } catch (error) {
@@ -48,7 +58,7 @@ export function createOrderApp({ policy, save }) {
         });
       }
       if (signal.aborted) {
-        return finish(context.json({ error: 'Order request cancelled.' }, 499), {
+        return finish(Response.json({ error: 'Order request cancelled.' }, { status: 499 }), {
           status: 'cancelled', phase: 'aborted',
         });
       }
@@ -59,10 +69,16 @@ export function createOrderApp({ policy, save }) {
 
     let receipt;
     try {
-      receipt = await createOrder(request, { signal, recording: recorder });
+      receipt = await execute(request, { signal, ...(recorder && { recording: recorder }) });
     } catch (error) {
-      const { message, http, status, phase } = workflowFailure(error);
-      return finish(context.json({ error: message }, http), { status, phase });
+      const phase = error instanceof WorkflowRunError ? error.phase : 'runtime';
+      if (phase === 'input') {
+        return finish(context.json({ error: 'Invalid order request.' }, 400), { status: 'failed', phase });
+      }
+      if (phase === 'aborted') {
+        return finish(Response.json({ error: 'Order request cancelled.' }, { status: 499 }), { status: 'cancelled', phase });
+      }
+      return finish(context.json({ error: 'Order workflow failed.' }, 500), { status: 'failed', phase });
     }
 
     let response;
@@ -78,3 +94,5 @@ export function createOrderApp({ policy, save }) {
 
   return app;
 }
+
+export const app = createOrderApp();

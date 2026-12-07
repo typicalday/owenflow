@@ -29,7 +29,7 @@
     "check:boundaries": "npm run lint:isolation && node --test .dev/step-boundaries.test.mjs",
     "example": "node --disable-warning=ExperimentalWarning --experimental-strip-types examples/normalize-message/cli.ts",
     "inspect:order": "node --disable-warning=ExperimentalWarning --experimental-strip-types hosts/create-order/main.mjs",
-    "inspect": "node tools/inspector/cli.mjs",
+    "inspect": "node packages/inspect/ui/cli.mjs",
     "bench:request": "node --disable-warning=ExperimentalWarning --experimental-strip-types .dev/bench-request.mjs",
     "prepack": "npm run build",
     "check:package": "node .dev/check-package.mjs",
@@ -65,10 +65,6 @@
       "default": "./dist/src/recording/format.js"
     },
     "./recording/invocation-record.schema.json": "./dist/src/recording/invocation-record.schema.json",
-    "./adapters/filesystem": {
-      "types": "./adapters/filesystem/store.d.mts",
-      "default": "./adapters/filesystem/store.mjs"
-    },
     "./adapters/r2": {
       "types": "./dist/src/adapters/r2/index.d.ts",
       "default": "./dist/src/adapters/r2/index.js"
@@ -82,14 +78,14 @@
     "dist/src/core",
     "dist/src/recording",
     "dist/src/adapters/r2",
-    "adapters/filesystem",
-    "tools/inspector",
     "dist/src/verification",
     "tools/*.mjs"
   ],
   "bin": {
     "owenflow-policy": "tools/policy.mjs",
-    "owenflow-check": "tools/check.mjs",
-    "owenflow-inspect": "tools/inspector/cli.mjs"
-  }
+    "owenflow-check": "tools/check.mjs"
+  },
+  "workspaces": [
+    "packages/inspect"
+  ]
 }

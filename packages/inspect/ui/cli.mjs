@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 import { parseArgs } from "node:util"
 import { startInspector } from "./server.mjs"
-import { isRecordingId } from "../../adapters/filesystem/store.mjs"
+import { isRecordingId } from "../filesystem/store.mjs"
 
 const usage = "Usage: owenflow-inspect <recordings-dir> [--port <port>] [--run <invocation-uuid>]"
 

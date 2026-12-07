@@ -52,7 +52,7 @@
       "domains/delivery/steps/calculate-base-rate/contract.ts", "application/steps/quote-delivery/contract.ts",
       "application/steps/review-delivery-budget/contract.ts", "workflows/order/steps/total-order/contract.ts", "workflows/order/steps/decide-order/contract.ts"
     ],
-    "adapters": ["cli.ts", "http.ts", "create-order.ts"],
+    "adapters": ["create-order.ts"],
     "verification": []
   }
 }

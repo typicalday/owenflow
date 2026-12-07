@@ -3,10 +3,10 @@ import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { Readable } from 'node:stream';
-import { fileRecordingSink } from '@typicalday/owenflow/adapters/filesystem';
+import { fileRecordingSink } from '@typicalday/owenflow-inspect/filesystem';
 import { capturePolicy } from './capture.mjs';
-import { runOrderCli } from './cli.mjs';
-import { createOrderApp, invocationHeader } from './http.mjs';
+import { runOrderCli } from './cli.ts';
+import { createOrderApp, invocationHeader } from './http.ts';
 
 const sample = {
   orderId: 'sample-order',
@@ -18,7 +18,7 @@ const sample = {
 };
 
 async function seed(options, directory) {
-  const app = createOrderApp(options);
+  const app = createOrderApp({ recording: options });
   const cases = [
     JSON.stringify(sample),
     JSON.stringify({ ...sample, service: 'express' }),
@@ -32,12 +32,12 @@ async function seed(options, directory) {
     const id = response.headers.get(invocationHeader);
     console.log(`HTTP ${response.status} ${id}`);
   }
-  await runOrderCli([JSON.stringify(sample)], { ...options, stdout() {}, stderr: console.log });
+  await runOrderCli([JSON.stringify(sample)], { recording: options, stdout() {}, stderr: console.log });
   console.log(`Recordings: ${directory}`);
 }
 
 async function serve(options, directory, port) {
-  const app = createOrderApp(options);
+  const app = createOrderApp({ recording: options });
   const server = createServer(async (incoming, outgoing) => {
     const controller = new AbortController();
     outgoing.on('close', () => {
@@ -113,7 +113,7 @@ async function main([command, ...args]) {
       return 0;
     }
     case 'cli':
-      return runOrderCli(args, { ...options, stdout: console.log, stderr: console.error });
+      return runOrderCli(args, { recording: options });
   }
 }
 

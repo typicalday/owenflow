@@ -1,10 +1,7 @@
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { test } from 'node:test';
-import { fileURLToPath } from 'node:url';
-import { runWorkflow } from '@typicalday/owenflow';
+import { WorkflowRunError, runWorkflow } from '@typicalday/owenflow';
 import { createOrder } from '../../create-order.ts';
-import { app } from '../../http.ts';
 import { orderWorkflow } from './workflow.ts';
 
 const order = {
@@ -12,45 +9,19 @@ const order = {
   destination: 'metro', service: 'standard', maxTotalCents: 1100,
 };
 const receipt = { accepted: true, orderId: order.orderId, warehouse: 'central', totalCents: 1100 };
-function post(request) {
-  return app.request('/orders', {
-    method: 'POST',
-    headers: { 'content-type': 'application/json' },
-    body: JSON.stringify(request),
-  });
-}
 
-function invokeCli(input) {
-  return spawnSync(process.execPath, [
-    '--disable-warning=ExperimentalWarning', '--experimental-strip-types',
-    fileURLToPath(new URL('../../cli.ts', import.meta.url)),
-    JSON.stringify(input),
-  ], { encoding: 'utf8' });
-}
-
-test('Hono and CLI agree on accepted orders and typed business refusals', async () => {
+test('the order workflow returns accepted receipts and typed business refusals', async () => {
   const cases = [
-    [order, receipt, 201, 0],
-    [{ ...order, service: 'express' }, { accepted: false, reason: 'price-limit' }, 409, 3],
-    [{ ...order, quantity: 9 }, { accepted: false, reason: 'item-unavailable' }, 409, 3],
+    [order, receipt],
+    [{ ...order, service: 'express' }, { accepted: false, reason: 'price-limit' }],
+    [{ ...order, quantity: 9 }, { accepted: false, reason: 'item-unavailable' }],
     [{ ...order, quantity: 6, destination: 'regional', service: 'express', maxTotalCents: 5000 },
-      { accepted: false, reason: 'delivery-unavailable' }, 409, 3],
+      { accepted: false, reason: 'delivery-unavailable' }],
   ];
-  for (const [input, expected, httpStatus, exitCode] of cases) {
-    const response = await post(input);
-    assert.equal(response.status, httpStatus);
-    assert.deepEqual(await response.json(), expected);
-    const command = invokeCli(input);
-    assert.equal(command.status, exitCode, command.stderr);
-    assert.deepEqual(JSON.parse(command.stdout), expected);
+  for (const [input, expected] of cases) {
+    assert.deepEqual(await createOrder(input), expected);
   }
-  const invalid = { ...order, service: 'overnight' };
-  const response = await post(invalid);
-  assert.equal(response.status, 400);
-  assert.deepEqual(await response.json(), { error: 'Invalid order request.' });
-  const command = invokeCli(invalid);
-  assert.equal(command.status, 2);
-  assert.match(command.stderr, /Invalid order request/);
+  await assert.rejects(createOrder({ ...order, service: 'overnight' }), { name: WorkflowRunError.name, phase: 'input' });
 });
 
 test('two requests show the fork and joins using separate metadata-only traces', async () => {

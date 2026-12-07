@@ -1,7 +1,7 @@
 import { readFile } from "node:fs/promises"
 import { createServer } from "node:http"
 import { resolve } from "node:path"
-import { isRecordingId, listRecordings, loadRecording } from "../../adapters/filesystem/store.mjs"
+import { isRecordingId, listRecordings, loadRecording } from "../filesystem/store.mjs"
 
 const assets = new Map([
   ["/", ["index.html", "text/html; charset=utf-8"]],

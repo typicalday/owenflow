@@ -9,7 +9,7 @@ Two notebooks cost 900 cents. Standard delivery costs 200 cents. With a purchase
 ```sh
 npm ci --ignore-scripts
 npm run build
-node --experimental-strip-types examples/create-order/cli.ts '{
+node --experimental-strip-types hosts/create-order/cli.ts '{
   "orderId": "example-order", "sku": "sample-notebook", "quantity": 2,
   "destination": "metro", "service": "standard", "maxTotalCents": 1100
 }'
@@ -38,7 +38,7 @@ Compare the [order graph](examples/create-order/workflows/order/workflow.ts) wit
 
 ## Inspect a run
 
-To open a real invocation in a browser, see [Inspect a local order](docs/recording.md). Follow an HTTP 409 from its receipt to the two artifacts holding the calculated total and the customer's purchase limit.
+Open an order that returned HTTP 409 and follow its receipt back to the calculated total and the customer's purchase limit. The optional inspector runs locally and reads the same v1 document a Cloudflare Worker can write to R2. [Inspect a local order](docs/recording.md)
 
 ## Change one decision
 
@@ -55,6 +55,16 @@ npm run check:full
 In an application using the installed package, run `owenflow-check` from its root. Pass `--plan` to see which suites the diff selects, or `--full` to run every enrolled suite. [Application verification guide](docs/trusted-pr-scope.md#verify-an-application)
 
 On an npm lockfile change, the CLI also shows which steps reach changed package versions through their runtime imports. Lockfile changes still select the full suite. [Read a dependency report](docs/trusted-pr-scope.md#understand-a-dependency-upgrade)
+
+## Where a change belongs
+
+| If you are changing… | Start here |
+| --- | --- |
+| Which artifacts a step can read or publish | The application's protected [step contract and workflow bindings](examples/create-order/workflows/order/) |
+| When a step runs or an artifact becomes available | The [in-memory engine](src/core/) |
+| What a trace contains and how a saved v1 record is read | The [portable recorder and format](src/recording/) |
+| How an HTTP request or CLI invocation maps to a workflow result | The [order hosts](hosts/create-order/) |
+| Where records are stored or how they appear locally | The [R2 adapter](src/adapters/r2/) or the optional [filesystem and inspector package](packages/inspect/) |
 
 ## Examples and references
 

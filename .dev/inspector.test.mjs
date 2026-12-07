@@ -7,8 +7,8 @@ import { join } from "node:path"
 import { test } from "node:test"
 import { compileWorkflow, defineArtifact, defineStep, runWorkflow } from "@typicalday/owenflow"
 import { createInvocationRecorder } from "@typicalday/owenflow/recording"
-import { fileRecordingSink, listRecordings, loadRecording, saveRecording } from "../adapters/filesystem/store.mjs"
-import { startInspector } from "../tools/inspector/server.mjs"
+import { fileRecordingSink, listRecordings, loadRecording, saveRecording } from "@typicalday/owenflow-inspect/filesystem"
+import { startInspector } from "../packages/inspect/ui/server.mjs"
 
 const requestArtifact = defineArtifact("order.request", { type: "object" })
 const receiptArtifact = defineArtifact("order.receipt", { type: "object" })

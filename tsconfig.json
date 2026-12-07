@@ -45,6 +45,7 @@
     "src/**/*.ts",
     "test/**/*.ts",
     "scripts/**/*.ts",
-    "examples/**/*.ts"
+    "examples/**/*.ts",
+    "hosts/**/*.ts"
   ]
 }

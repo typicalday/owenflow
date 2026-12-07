@@ -19,11 +19,11 @@ From the Owenflow checkout, install dependencies and build the package once.
 ```sh
 npm ci --ignore-scripts
 npm run build
-node --experimental-strip-types examples/create-order/cli.ts \
+node --experimental-strip-types hosts/create-order/cli.ts \
   '{"orderId":"example-order","sku":"sample-notebook","quantity":2,"destination":"metro","service":"standard","maxTotalCents":1100}'
 ```
 
-The CLI prints `{"accepted":true,"orderId":"example-order","warehouse":"central","totalCents":1100}`. [Hono](http.ts) accepts the same JSON at `POST /orders` and returns HTTP 201. Both adapters call [`createOrder`](create-order.ts), which seeds the request and sample catalog and warehouse data, runs the order graph, and returns its receipt.
+The CLI prints `{"accepted":true,"orderId":"example-order","warehouse":"central","totalCents":1100}`. The [HTTP host](../../hosts/create-order/http.ts) accepts the same JSON at `POST /orders` and returns HTTP 201. Both adapters call [`createOrder`](create-order.ts), which seeds the request and sample catalog and warehouse data, runs the order graph, and returns its receipt.
 
 | Request outcome | HTTP | CLI exit code |
 | --- | --- | --- |
@@ -35,21 +35,23 @@ The sample catalog prices notebooks at 450 cents. Central has four units and wes
 
 ## Run as a separate application
 
-From the Owenflow checkout, pack the library and install it alongside a copy of the example.
+The example application owns the workflow and steps. Its HTTP and CLI hosts live under `hosts/create-order`. To run the CLI in a separate project, copy the application and its two CLI host files, keeping their relative paths:
 
 ```sh
 order_demo=$(mktemp -d)
 npm pack --pack-destination "$order_demo"
-cp -R examples/create-order "$order_demo/app"
-cd "$order_demo/app"
+mkdir -p "$order_demo/examples" "$order_demo/hosts/create-order"
+cp -R examples/create-order "$order_demo/examples/"
+cp hosts/create-order/{cli,invocation}.ts "$order_demo/hosts/create-order/"
+cd "$order_demo"
 npm init -y
 npm pkg set type=module
-npm install ../typicalday-owenflow-*.tgz hono@4.13.23
+npm install ./typicalday-owenflow-*.tgz
 npm install --save-dev typescript@5.9.3
-./node_modules/.bin/owenflow-check --full
+(cd examples/create-order && ../../node_modules/.bin/owenflow-check --full)
 ```
 
-Use `node --experimental-strip-types cli.ts` with the same JSON to run the installed example. The [delivery-check acceptance suite](workflows/delivery-check/delivery-check.test.ts) shows how to call the second graph with `runWorkflow`.
+Run `node --experimental-strip-types hosts/create-order/cli.ts` with the order JSON from above. The CLI needs only the core package. For HTTP, also copy `hosts/create-order/http.ts` to the same location and install Hono. The [delivery-check acceptance suite](workflows/delivery-check/delivery-check.test.ts) shows how to call the second graph directly.
 
 ## Verify a delegated change
 

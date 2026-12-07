@@ -7,17 +7,13 @@ import { join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { fileRecordingSink, listRecordings, loadRecording } from '@typicalday/owenflow/adapters/filesystem';
+import { fileRecordingSink, listRecordings, loadRecording } from '@typicalday/owenflow-inspect/filesystem';
 import { capturePolicy } from '../hosts/create-order/capture.mjs';
-import { createOrderApp, invocationHeader } from '../hosts/create-order/http.mjs';
+import { createOrderApp, invocationHeader } from '../hosts/create-order/http.ts';
+import { order, receipt, orderCases } from './workerd/order-http-cases.mjs';
 
 const entrypoint = fileURLToPath(new URL('../hosts/create-order/main.mjs', import.meta.url));
 const flags = ['--disable-warning=ExperimentalWarning', '--experimental-strip-types', entrypoint];
-const order = {
-  orderId: 'private-order-0001', sku: 'sample-notebook', quantity: 2,
-  destination: 'metro', service: 'standard', maxTotalCents: 1100,
-};
-const receipt = { accepted: true, orderId: order.orderId, warehouse: 'central', totalCents: 1100 };
 
 async function commandEnv(t, mode) {
   const directory = await mkdtemp(join(tmpdir(), 'owenflow-test-order-'));
@@ -43,7 +39,7 @@ function assertPrivateValuesAbsent(recording, ...values) {
 async function postToDemo(t, env) {
   if (process.env.OWENFLOW_TEST_HTTP_SOCKET !== '1') {
     const sink = fileRecordingSink(env.OWENFLOW_RECORD_DIR);
-    const app = createOrderApp({ policy: capturePolicy(env.OWENFLOW_CAPTURE), save: (record) => sink.write(record) });
+    const app = createOrderApp({ recording: { policy: capturePolicy(env.OWENFLOW_CAPTURE), save: (record) => sink.write(record) } });
     return (options) => app.request('/orders', options);
   }
   const server = spawn(process.execPath, [...flags, 'serve'], { env, stdio: ['ignore', 'pipe', 'inherit'] });
@@ -66,17 +62,10 @@ async function postToDemo(t, env) {
 test('Hono HTTP ingress records decode, validation, refusal, and receipt lineage', { timeout: 8000 }, async (t) => {
   const env = await commandEnv(t, 'selected');
   const post = await postToDemo(t, env);
-  const cases = [
-    [JSON.stringify(order), 201, receipt],
-    [JSON.stringify({ ...order, service: 'express' }), 409, { accepted: false, reason: 'price-limit' }],
-    [JSON.stringify({ ...order, service: 'private-invalid-service' }), 400, { error: 'Invalid order request.' }],
-    ['{"orderId":"private-malformed-order"', 400, { error: 'Expected a JSON order request.' }],
-    [' '.repeat(16 * 1024 + 1), 413, { error: 'Order request exceeds 16 KiB.' }],
-  ];
-  const records = await Promise.all(cases.map(async ([body, status, expected]) => {
+  const records = await Promise.all(orderCases.map(async ({ body, status, result }) => {
     const response = await post({ method: 'POST', headers: { 'content-type': 'application/json' }, body });
     assert.equal(response.status, status);
-    assert.deepEqual(await response.json(), expected);
+    assert.deepEqual(await response.json(), result);
     const id = response.headers.get(invocationHeader);
     assert(id);
     const recording = await loadRecording(env.OWENFLOW_RECORD_DIR, id);
@@ -85,13 +74,20 @@ test('Hono HTTP ingress records decode, validation, refusal, and receipt lineage
     assertPrivateValuesAbsent(recording, 'private-invalid-service', 'private-malformed-order');
     return recording;
   }));
-  const [accepted, refused, invalid, malformed, oversized] = records;
-  assert.equal(new Set(records.map(({ invocationId }) => invocationId)).size, cases.length);
-  assert.equal(new Set(records.slice(0, 3).map(({ runId }) => runId)).size, 3);
+  const accepted = records.find(({ outcome }) => outcome.transport.status === 201);
+  const refusals = records.filter(({ outcome }) => outcome.transport.status === 409);
+  const invalid = records.find(({ outcome }) => outcome.phase === 'input');
+  const malformed = records.find(({ outcome }) => outcome.phase === 'decode' && outcome.transport.status === 400);
+  const oversized = records.find(({ outcome }) => outcome.transport.status === 413);
+  const expectedRuns = orderCases.filter(({ phase }) => phase !== 'decode').length;
+  assert.equal(new Set(records.map(({ invocationId }) => invocationId)).size, orderCases.length);
+  assert.equal(new Set(records.map(({ runId }) => runId).filter(Boolean)).size, expectedRuns);
   assert.equal(accepted.workflowName, 'createOrder');
   assert.equal(accepted.outcome.status, 'succeeded');
-  assert.equal(refused.outcome.status, 'succeeded');
-  assertReceiptBinding(refused, 'body');
+  for (const refusal of refusals) {
+    assert.equal(refusal.outcome.status, 'succeeded');
+    assertReceiptBinding(refusal, 'body');
+  }
   const artifacts = assertReceiptBinding(accepted, 'body');
   const byName = new Map(artifacts.map((artifact) => [artifact.artifactName, artifact]));
   assert.deepEqual(byName.get('order.request').capture, {
