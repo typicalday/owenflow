@@ -19,7 +19,7 @@ const { values } = parseArgs({
     'order-host': { type: 'boolean' },
   },
 });
-assert.ok(!values['smoke-only'] || !values.suite && !values['order-host'], 'Use --suite and --order-host for order checks, or use --smoke-only.');
+assert.ok(!(values['smoke-only'] && (values.suite || values['order-host'])), 'Use --smoke-only on its own.');
 const fullExamples = !values['smoke-only'] && !values.suite;
 const checksOrderHost = fullExamples || values['order-host'];
 const examplesMode = fullExamples ? 'full' : 'selective';

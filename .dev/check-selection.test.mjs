@@ -133,12 +133,13 @@ test('the repository check scopes host and package integration to order acceptan
   const order = 'examples/create-order';
   const orderStep = 'steps/order/run.ts';
   const acceptance = 'workflows/order/order.test.mjs';
-  const orderSuites = [orderStep, 'steps/order/run.test.ts', 'workflows/order/workflow.ts', acceptance];
-  for (const file of orderSuites) fixture.write(`${order}/${file}`);
+  const orderUnit = 'steps/order/run.test.ts';
+  const orderWorkflow = 'workflows/order/workflow.ts';
+  for (const file of [orderStep, orderUnit, orderWorkflow, acceptance]) fixture.write(`${order}/${file}`);
   fixture.write(`${order}/.owenflow-policy.json`, JSON.stringify({
     isolation: {
-      steps: [{ path: orderStep, unit: [orderSuites[1]] }],
-      workflows: [{ path: orderSuites[2], steps: [orderStep], acceptance: [acceptance] }],
+      steps: [{ path: orderStep, unit: [orderUnit] }],
+      workflows: [{ path: orderWorkflow, steps: [orderStep], acceptance: [acceptance] }],
     },
   }));
   const hostSuites = ['.dev/order-cli.test.mjs', '.dev/order-http.test.mjs', '.dev/inspect-order.test.mjs'];
@@ -183,8 +184,8 @@ workerd=${worker}
   fixture.write(`${order}/${acceptance}`, '// changed acceptance suite\n');
   assertSelection(check(), { mode: 'selective', worker: true, host: true, packageArgs: ['--suite', acceptance, '--order-host'] });
   fixture.git('restore', '.');
-  fixture.write(`${order}/${orderSuites[1]}`, '// changed unit suite\n');
-  assertSelection(check(), { mode: 'selective', worker: false, host: false, packageArgs: ['--suite', orderSuites[1]] });
+  fixture.write(`${order}/${orderUnit}`, '// changed unit suite\n');
+  assertSelection(check(), { mode: 'selective', worker: false, host: false, packageArgs: ['--suite', orderUnit] });
   assertSelection(check('--full'), { mode: 'full', worker: true, host: true, packageArgs: [] });
   for (const file of ['package-lock.json', 'unknown.mjs']) {
     fixture.write(file, '{}');
