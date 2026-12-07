@@ -1,13 +1,13 @@
-import type { TraceArtifact, TraceEvent } from "../core/trace.ts";
-import type { WorkflowBinding } from "../core/workflow.ts";
 import { capturedJsonSize } from "./byte-budget.ts";
-import type { ArtifactCapture, InvocationRecord, RecordedArtifact } from "./model.ts";
+import type {
+  ArtifactCapture, InvocationRecord, RecordedArtifact, RecordedBinding, RecordedOccurrence, RecordedStepTrace,
+} from "./model.ts";
 
 function sameNames(actual: readonly string[], expected: readonly string[]): boolean {
   return actual.length === expected.length && actual.every((name, index) => name === expected[index]);
 }
 
-function distinctBindings(bindings: readonly WorkflowBinding[]): boolean {
+function distinctBindings(bindings: readonly RecordedBinding[]): boolean {
   return new Set(bindings.map(({ port }) => port)).size === bindings.length &&
     new Set(bindings.map(({ artifact }) => artifact)).size === bindings.length;
 }
@@ -64,32 +64,41 @@ export function isConsistentRecording(record: InvocationRecord): boolean {
   const start = events[1];
   if (start?.kind !== "run-started" || start.runId !== runId) return false;
 
-  const commits = new Map<string, string>();
-  const states = new Map<string, TraceEvent>();
+  const occurrenceIds = new Map<string, string>();
+  const usedIds = new Set<string>();
+  const commits = new Set<string>();
+  const states = new Map<string, RecordedStepTrace>();
   let previousTraceTime = 0;
   let remaining = record.policy.maxBytes;
   let pending: readonly RecordedArtifact[] = [];
 
-  function occurrenceMatches(occurrence: TraceArtifact, binding: WorkflowBinding): boolean {
+  function occurrenceMatches(occurrence: RecordedOccurrence, binding: RecordedBinding): boolean {
     const producer = producers.get(binding.artifact);
-    return occurrence.artifactName === binding.artifact && occurrence.port === binding.port &&
-      occurrence.artifactId === `${runId}/${binding.artifact}/1` &&
-      (producer === null ? occurrence.source.kind === "seeded"
-        : occurrence.source.kind === "step" && occurrence.source.stepId === producer);
+    const sourceMatches = producer === null ? occurrence.source.kind === "seeded"
+      : occurrence.source.kind === "step" && occurrence.source.stepId === producer;
+    if (occurrence.artifactName !== binding.artifact || occurrence.port !== binding.port || !sourceMatches) return false;
+
+    // A skipped step may refer to an occurrence that was never committed.
+    const knownId = occurrenceIds.get(binding.artifact);
+    if (knownId !== undefined) return knownId === occurrence.artifactId;
+    if (usedIds.has(occurrence.artifactId)) return false;
+    occurrenceIds.set(binding.artifact, occurrence.artifactId);
+    usedIds.add(occurrence.artifactId);
+    return true;
   }
 
-  function portsMatch(artifacts: readonly TraceArtifact[], bindings: readonly WorkflowBinding[]): boolean {
+  function portsMatch(artifacts: readonly RecordedOccurrence[], bindings: readonly RecordedBinding[]): boolean {
     return artifacts.length === bindings.length && artifacts.every((artifact, i) => occurrenceMatches(artifact, bindings[i]!));
   }
 
-  function commit(artifacts: readonly RecordedArtifact[], bindings: readonly WorkflowBinding[]): boolean {
+  function commit(artifacts: readonly RecordedArtifact[], bindings: readonly RecordedBinding[]): boolean {
     if (!portsMatch(artifacts, bindings)) return false;
     for (const artifact of artifacts) {
       if (commits.has(artifact.artifactName)) return false;
       const size = captureSize(artifact.capture, remaining);
       if (size === null) return false;
       remaining -= size;
-      commits.set(artifact.artifactName, artifact.artifactId);
+      commits.add(artifact.artifactName);
     }
     return true;
   }
@@ -139,7 +148,7 @@ export function isConsistentRecording(record: InvocationRecord): boolean {
   const seeded = graph.inputBindings.every(({ artifact }) => commits.has(artifact));
   const workflowSucceeded = seeded && statuses.every((status) => status === "succeeded");
   if (outcome.status === "succeeded") {
-    const outputs = new Map(graph.outputBindings.map(({ port, artifact }) => [port, commits.get(artifact)]));
+    const outputs = new Map(graph.outputBindings.map(({ port, artifact }) => [port, occurrenceIds.get(artifact)]));
     return workflowSucceeded && outcome.outputs.every((binding) => outputs.get(binding.port) === binding.artifactId);
   }
   if (outcome.status === "cancelled") return failures === 0;

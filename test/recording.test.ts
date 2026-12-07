@@ -5,6 +5,7 @@ import type { JsonValue, TraceEvent } from "../src/core/index.ts";
 import { decodeInvocationRecord } from "../src/recording/format.ts";
 import { createInvocationRecorder, MAX_CAPTURE_BYTES } from "../src/recording/index.ts";
 import type { InvocationRecord, RecordingPolicy } from "../src/recording/index.ts";
+import goldenRecording from "./fixtures/invocation-record-v1.json" with { type: "json" };
 
 const seed = defineArtifact<{ readonly label: string; readonly secret: string }>("Seed", {
   type: "object",
@@ -47,6 +48,13 @@ test("records atomic artifact commits and correlates the transport output withou
   assert.equal(record.invocationId, recorder.invocationId);
   assert.notEqual(record.invocationId, record.runId);
   assert.deepEqual(trace, result.trace);
+  for (const event of record.events) {
+    if (event.kind !== "step") continue;
+    const engineTrace = trace.find(({ status }) => status === event.trace.status);
+    assert.deepEqual(event.trace, engineTrace);
+    assert.notEqual(event.trace, engineTrace);
+    assert.notEqual(event.trace.inputs[0]?.source, engineTrace?.inputs[0]?.source);
+  }
   assert.equal(record.workflowName, identity.workflowName);
   assert.equal(record.workflowRevision, identity.workflowRevision);
   assert.ok(!JSON.stringify(record).includes("contract annotations"));
@@ -95,6 +103,7 @@ test("scopes capture to each approved artifact occurrence and counts cumulative 
 test("records decode and input failures without unvalidated values", async () => {
   const decode = createInvocationRecorder({ ...identity, workflow });
   const failedDecode = decode.finish({ status: "failed", phase: "decode", transport: { kind: "http", status: 400 } });
+  assert.deepEqual(decodeInvocationRecord(failedDecode), failedDecode);
   assert.equal(failedDecode.runId, null);
   assert.deepEqual(failedDecode.events.map((event) => event.kind), ["invocation-started", "invocation-finished"]);
 
@@ -104,6 +113,7 @@ test("records decode and input failures without unvalidated values", async () =>
   await assert.rejects(runWorkflow(workflow, { inputs: { seed: { secret: inputs.seed.secret } }, recording }),
     (error: unknown) => error instanceof WorkflowRunError && error.phase === "input");
   const failedInput = recording.finish({ status: "failed", phase: "input" });
+  assert.deepEqual(decodeInvocationRecord(failedInput), failedInput);
   assert.ok(failedInput.runId);
   assert.equal(commits(failedInput).length, 0);
   assert.deepEqual(failedInput.events.flatMap((event) => event.kind === "step" ? [event.trace.status] : []), ["skipped"]);
@@ -126,8 +136,12 @@ test("invalid step output cancels concurrent steps and never commits part of its
     id: "downstream", inputs: { result }, outputs: {},
     run: () => ({}),
   });
+  const anotherConsumer = defineStep({
+    id: "another-consumer", inputs: { receipt: result }, outputs: {},
+    run: () => ({}),
+  });
   const workflow = compileWorkflow({
-    inputs: { seed }, outputs: { result }, steps: [invalid, concurrent, downstream],
+    inputs: { seed }, outputs: { result }, steps: [invalid, concurrent, downstream, anotherConsumer],
   });
   const recording = createInvocationRecorder({
     ...identity, workflow, policy: { mode: "local-debug", artifacts: [{ name: result.name }, { name: independent.name }] },
@@ -139,11 +153,38 @@ test("invalid step output cancels concurrent steps and never commits part of its
     release();
   }
   const record = recording.finish({ status: "failed", phase: "step", transport: { kind: "cli", exitCode: 1 } });
+  assert.deepEqual(decodeInvocationRecord(record), record);
   assert.deepEqual(commits(record).flat().map((artifact) => artifact.artifactName), ["Seed"]);
   assert.deepEqual(record.events.flatMap((event) => event.kind === "step" ? [[event.trace.stepId, event.trace.status]] : []), [
     ["invalid", "started"], ["concurrent", "started"], ["invalid", "failed"],
-    ["concurrent", "cancelled"], ["downstream", "skipped"],
+    ["concurrent", "cancelled"], ["downstream", "skipped"], ["another-consumer", "skipped"],
   ]);
+  const events = record.events.map((event) => event.kind === "step" && event.trace.stepId === "another-consumer"
+    ? { ...event, trace: { ...event.trace, inputs: event.trace.inputs.map((input) => ({ ...input, artifactId: "opaque:missing" })) } }
+    : event);
+  assert.throws(() => decodeInvocationRecord({ ...record, events }), /invalid Owenflow invocation record/);
+});
+
+test("accepts independent steps finishing in observed order and using different ports for the same artifact", async () => {
+  let release!: () => void;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const slow = defineStep({
+    id: "slow", inputs: { seed }, outputs: { result },
+    run: async ({ inputs }) => { await gate; return { result: inputs.seed.label }; },
+  });
+  const fast = defineStep({
+    id: "fast", inputs: { request: seed }, outputs: { companion },
+    run: () => ({ companion: 7 }),
+  });
+  const workflow = compileWorkflow({ inputs: { seed }, outputs: { result, companion }, steps: [slow, fast] });
+  const recording = createInvocationRecorder({ ...identity, workflow });
+  await runWorkflow(workflow, { recording, inputs, onTrace: (event) => {
+    if (event.stepId === "fast" && event.status === "succeeded") release();
+  } });
+  const record = decodeInvocationRecord(recording.finish({ status: "succeeded", outputs: [] }));
+  assert.deepEqual(record.graph.steps.map(({ id }) => id), ["slow", "fast"]);
+  assert.deepEqual(record.events.flatMap((event) =>
+    event.kind === "step" && event.trace.status === "succeeded" ? [event.trace.stepId] : []), ["fast", "slow"]);
 });
 
 test("refuses unsafe policies and prevents reusing a recorder across runs", async () => {
@@ -163,6 +204,7 @@ test("refuses unsafe policies and prevents reusing a recorder across runs", asyn
     (error: unknown) => error instanceof WorkflowRunError && error.phase === "aborted");
   await assert.rejects(runWorkflow(workflow, { inputs, recording }), /unused/);
   const cancelled = recording.finish({ status: "cancelled", phase: "aborted", transport: { kind: "cli", exitCode: 130 } });
+  assert.deepEqual(decodeInvocationRecord(cancelled), cancelled);
   assert.equal(commits(cancelled).length, 0);
   assert.ok(!JSON.stringify(cancelled).includes(inputs.seed.secret));
 });
@@ -184,6 +226,43 @@ test("validates persisted records without accepting invalid nested capture data 
     ? { ...event, artifacts: event.artifacts.map((artifact) => ({ ...artifact, capture: { status: "captured" } })) }
     : event);
   assert.throws(() => decodeInvocationRecord({ ...record, events }), /invalid Owenflow invocation record/);
+});
+
+test("reads the v1 fixture with opaque artifact IDs and validates its references and order", () => {
+  const record = decodeInvocationRecord(goldenRecording);
+  assert.deepEqual(record, goldenRecording);
+  const [, , seed, started, committed, succeeded] = record.events;
+  assert.ok(seed?.kind === "artifacts-committed" && committed?.kind === "artifacts-committed");
+  assert.ok(started?.kind === "step" && succeeded?.kind === "step");
+  assert.ok(record.outcome.status === "succeeded");
+  const [input] = started.trace.inputs;
+  const [result, companion] = committed.artifacts;
+  const [output] = record.outcome.outputs;
+  assert.ok(input && result && companion && output);
+
+  function withEvents(...replacements: (typeof record.events)[number][]) {
+    return { ...record, events: record.events.map((event) => replacements.find(({ seq }) => seq === event.seq) ?? event) };
+  }
+  const invalidRecords = {
+    "dangling input reference": withEvents({
+      ...started, trace: { ...started.trace, inputs: [{ ...input, artifactId: "opaque:missing" }] },
+    }),
+    "invalid availability": withEvents({
+      ...started, trace: { ...started.trace, inputs: [{ ...input, available: false }] },
+    }),
+    "reused ID for another artifact": withEvents({
+      ...committed, artifacts: [result, { ...companion, artifactId: result.artifactId }],
+    }),
+    "reversed output bindings": withEvents({ ...committed, artifacts: [companion, result] }),
+    "commit after success": withEvents({ ...succeeded, seq: committed.seq }, { ...committed, seq: succeeded.seq }),
+    "start before seed": withEvents({ ...started, seq: seed.seq }, { ...seed, seq: started.seq }),
+    "outcome points to another artifact": {
+      ...record, outcome: { ...record.outcome, outputs: [{ ...output, artifactId: companion.artifactId }] },
+    },
+  };
+  for (const [label, invalid] of Object.entries(invalidRecords)) {
+    assert.throws(() => decodeInvocationRecord(invalid), /invalid Owenflow invocation record/, label);
+  }
 });
 
 test("measures escaped Unicode accurately without capturing oversized or deeply nested values", async () => {

@@ -1,10 +1,14 @@
 import type { ArtifactMap, JsonValue } from "../core/artifact.ts";
 import { recordingHooks } from "../core/recording-hook.ts";
 import type { WorkflowRecordingResult } from "../core/recording-hook.ts";
+import type { TraceArtifact, TraceEvent } from "../core/trace.ts";
 import { describeWorkflow } from "../core/workflow.ts";
-import type { CompiledWorkflow } from "../core/workflow.ts";
+import type { CompiledWorkflow, WorkflowBinding, WorkflowDescription } from "../core/workflow.ts";
 import { createCapture } from "./capture.ts";
-import type { InvocationEvent, InvocationOutcome, InvocationRecord, InvocationRecorder, RecordedOutcome, RecordingPolicy, TransportResult } from "./model.ts";
+import type {
+  InvocationEvent, InvocationOutcome, InvocationRecord, InvocationRecorder, RecordedBinding, RecordedGraph,
+  RecordedOccurrence, RecordedOutcome, RecordedStepTrace, RecordingPolicy, TransportResult,
+} from "./model.ts";
 
 export { DEFAULT_CAPTURE_BYTES, MAX_CAPTURE_BYTES } from "./capture.ts";
 export type * from "./model.ts";
@@ -31,6 +35,52 @@ type EventData = InvocationEvent extends infer Event
   ? Event extends InvocationEvent ? Omit<Event, "seq" | "elapsedMs"> : never
   : never;
 
+function projectBindings(bindings: readonly WorkflowBinding[]): readonly RecordedBinding[] {
+  return Object.freeze(bindings.map(({ port, artifact }) => Object.freeze({ port, artifact })));
+}
+
+function projectGraph(description: WorkflowDescription): RecordedGraph {
+  return Object.freeze({
+    artifacts: Object.freeze([...description.artifacts]),
+    inputBindings: projectBindings(description.inputBindings),
+    outputBindings: projectBindings(description.outputBindings),
+    steps: Object.freeze(description.steps.map((step) => Object.freeze({
+      id: step.id,
+      inputs: Object.freeze([...step.inputs]),
+      outputs: Object.freeze([...step.outputs]),
+      inputBindings: projectBindings(step.inputBindings),
+      outputBindings: projectBindings(step.outputBindings),
+    }))),
+  });
+}
+
+function projectOccurrence(artifact: TraceArtifact): RecordedOccurrence {
+  return Object.freeze({
+    artifactId: artifact.artifactId,
+    artifactName: artifact.artifactName,
+    version: artifact.version,
+    source: artifact.source.kind === "seeded"
+      ? Object.freeze({ kind: "seeded" })
+      : Object.freeze({ kind: "step", stepId: artifact.source.stepId }),
+    port: artifact.port,
+  });
+}
+
+function projectTrace(trace: TraceEvent): RecordedStepTrace {
+  return Object.freeze({
+    runId: trace.runId,
+    stepId: trace.stepId,
+    status: trace.status,
+    elapsedMs: trace.elapsedMs,
+    waitMs: trace.waitMs,
+    durationMs: trace.durationMs,
+    inputs: Object.freeze(trace.inputs.map((input) => Object.freeze({
+      ...projectOccurrence(input), available: input.available,
+    }))),
+    outputs: Object.freeze(trace.outputs.map(projectOccurrence)),
+  });
+}
+
 export function createInvocationRecorder<Inputs extends ArtifactMap, Outputs extends ArtifactMap>(options: {
   readonly workflow: CompiledWorkflow<Inputs, Outputs>;
   readonly entrypoint: string;
@@ -39,8 +89,7 @@ export function createInvocationRecorder<Inputs extends ArtifactMap, Outputs ext
   readonly policy?: RecordingPolicy;
 }): InvocationRecorder {
   const workflow = options.workflow;
-  const { contracts: _contracts, ...bindings } = describeWorkflow(workflow);
-  const graph = Object.freeze(bindings);
+  const graph = projectGraph(describeWorkflow(workflow));
   const entrypoint = identifier(options.entrypoint, "entrypoint");
   const workflowName = identifier(options.workflowName, "workflow name");
   const workflowRevision = identifier(options.workflowRevision, "workflow revision");
@@ -113,12 +162,15 @@ export function createInvocationRecorder<Inputs extends ArtifactMap, Outputs ext
       if (artifacts.length === 0) return;
       const batch = artifacts.map((artifact) => {
         committed.set(artifact.artifactName, artifact.artifactId);
-        return Object.freeze({ ...artifact, capture: capture(artifact.artifactName, values.get(artifact.artifactName) as JsonValue) });
+        return Object.freeze({
+          ...projectOccurrence(artifact),
+          capture: capture(artifact.artifactName, values.get(artifact.artifactName) as JsonValue),
+        });
       });
       append({ kind: "artifacts-committed", artifacts: Object.freeze(batch) });
     },
     step(trace) {
-      append({ kind: "step", trace });
+      append({ kind: "step", trace: projectTrace(trace) });
     },
     end(result) {
       running = false;

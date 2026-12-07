@@ -1,4 +1,4 @@
-import type { JsonValue } from "../core/artifact.ts";
+import type { RecordedJsonValue } from "./model.ts";
 
 const maximumDepth = 512;
 
@@ -22,10 +22,10 @@ function stringBytes(value: string, remaining: number): number {
 }
 
 /** Exact compact JSON UTF-8 size for validated JSON values, stopping at the budget or supported depth. */
-export function capturedJsonSize(value: JsonValue, limit: number): number | null {
+export function capturedJsonSize(value: RecordedJsonValue, limit: number): number | null {
   let remaining = limit;
 
-  function count(current: JsonValue, depth: number): boolean {
+  function count(current: RecordedJsonValue, depth: number): boolean {
     if (remaining < 0 || depth > maximumDepth) return false;
     if (current === null) remaining -= 4;
     else if (typeof current === "boolean") remaining -= current ? 4 : 5;
@@ -37,13 +37,13 @@ export function capturedJsonSize(value: JsonValue, limit: number): number | null
       if (Array.isArray(current)) {
         // Even the shortest item requires a byte, plus separators between items.
         if (current.length * 2 - 1 > remaining) return false;
-        for (const item of current as readonly JsonValue[]) {
+        for (const item of current as readonly RecordedJsonValue[]) {
           if (!first) remaining--;
           first = false;
           if (!count(item, depth + 1)) return false;
         }
       } else {
-        const object = current as Readonly<Record<string, JsonValue>>;
+        const object = current as Readonly<Record<string, RecordedJsonValue>>;
         for (const key in object) {
           if (!Object.hasOwn(object, key)) continue;
           if (!first) remaining--;
