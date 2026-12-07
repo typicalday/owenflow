@@ -2,7 +2,7 @@
 
 The **Checks** workflow verifies the checkout SHA before it packs. The package check packs the core package once, uses that tarball for the isolated runtime, TypeScript, policy, and create-order checks, and retains the same bytes after those checks pass. The artifact contains the `.tgz` and its `SHA256SUMS` file.
 
-The same check packs the optional inspector separately, installs it alongside the core tarball in a disposable consumer, and exercises the installed CLI and filesystem adapter. The release artifact and npm promotion workflow cover the core package only. Use the workspace inspector from this checkout. Publishing the inspector requires a separate release decision and promotion of its verified bytes.
+Full verification packs the optional inspector separately, installs it alongside the core tarball in a disposable consumer, and exercises the installed CLI and filesystem adapter. The release artifact and npm promotion workflow cover the core package only. Use the workspace inspector from this checkout. Publishing the inspector requires a separate release decision and promotion of its verified bytes.
 
 The artifact name includes the verification mode. A selective run demonstrates the suites listed for that change. Release promotion requires a full run on the intended merged commit on `main`. PR and merge-group artifacts are for review only.
 

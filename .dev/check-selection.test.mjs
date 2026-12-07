@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { test } from 'node:test';
@@ -126,4 +126,69 @@ test('an installed command can classify files in a nested checkout and detects c
   assert.deepEqual(result.selected.map(({ file }) => file), ['primary.test.ts', unit(5)]);
   fixture.write('package-lock.json', '{}');
   assert.equal(planChecks(root).mode, 'full');
+});
+
+test('the repository check scopes host and package integration to order acceptance', (t) => {
+  const fixture = checkout(t);
+  const order = 'examples/create-order';
+  const orderStep = 'steps/order/run.ts';
+  const acceptance = 'workflows/order/order.test.mjs';
+  const orderSuites = [orderStep, 'steps/order/run.test.ts', 'workflows/order/workflow.ts', acceptance];
+  for (const file of orderSuites) fixture.write(`${order}/${file}`);
+  fixture.write(`${order}/.owenflow-policy.json`, JSON.stringify({
+    isolation: {
+      steps: [{ path: orderStep, unit: [orderSuites[1]] }],
+      workflows: [{ path: orderSuites[2], steps: [orderStep], acceptance: [acceptance] }],
+    },
+  }));
+  const hostSuites = ['.dev/order-cli.test.mjs', '.dev/order-http.test.mjs', '.dev/inspect-order.test.mjs'];
+  const inspectorSuite = '.dev/inspector.test.mjs';
+  for (const file of [...hostSuites, inspectorSuite]) fixture.write(file);
+  for (const file of ['.dev/run-checks.mjs', 'tools/check-selection.mjs']) {
+    fixture.write(file, readFileSync(new URL(`../${file}`, import.meta.url), 'utf8'));
+  }
+  // Observe the repository runner's package invocation without building or installing the synthetic project.
+  fixture.write('npm-fixture.mjs', 'console.log(JSON.stringify(process.argv.slice(2)));');
+  fixture.git('add', '.');
+  fixture.git('commit', '--quiet', '-m', 'Approve repository test fixtures');
+  const baseline = fixture.git('rev-parse', 'HEAD');
+
+  function check(...args) {
+    const summary = join(fixture.root, 'check-output.txt');
+    const stdout = execFileSync(process.execPath, [
+      '.dev/run-checks.mjs', 'check', '--base', baseline, '--defer-workerd', ...args,
+    ], {
+      cwd: fixture.root, encoding: 'utf8',
+      env: { ...process.env, npm_execpath: join(fixture.root, 'npm-fixture.mjs'), GITHUB_OUTPUT: summary },
+    });
+    const workerd = readFileSync(summary, 'utf8');
+    rmSync(summary);
+    return { stdout, workerd };
+  }
+  function assertSelection(result, { mode, worker, host, packageArgs }) {
+    assert.ok(result.stdout.includes(`Verification mode: ${mode}`));
+    assert.equal(result.workerd, `mode=${mode}
+workerd=${worker}
+`);
+    for (const file of hostSuites) {
+      assert.ok(result.stdout.includes(host ? `Run ${file} —` : `Defer ${file}`));
+    }
+    assert.ok(result.stdout.includes(mode === 'full' ? `Run ${inspectorSuite} —` : `Defer ${inspectorSuite}`));
+    assert.ok(result.stdout.includes(JSON.stringify(['run', 'check:package', '--', ...packageArgs])));
+  }
+
+  fixture.edit(step(3));
+  assertSelection(check(), { mode: 'selective', worker: false, host: false, packageArgs: ['--smoke-only'] });
+  fixture.git('restore', '.');
+  fixture.write(`${order}/${acceptance}`, '// changed acceptance suite\n');
+  assertSelection(check(), { mode: 'selective', worker: true, host: true, packageArgs: ['--suite', acceptance, '--order-host'] });
+  fixture.git('restore', '.');
+  fixture.write(`${order}/${orderSuites[1]}`, '// changed unit suite\n');
+  assertSelection(check(), { mode: 'selective', worker: false, host: false, packageArgs: ['--suite', orderSuites[1]] });
+  assertSelection(check('--full'), { mode: 'full', worker: true, host: true, packageArgs: [] });
+  for (const file of ['package-lock.json', 'unknown.mjs']) {
+    fixture.write(file, '{}');
+    assertSelection(check(), { mode: 'full', worker: true, host: true, packageArgs: [] });
+    rmSync(join(fixture.root, file));
+  }
 });

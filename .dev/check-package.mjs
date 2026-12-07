@@ -16,10 +16,12 @@ const { values } = parseArgs({
     retain: { type: 'string' },
     suite: { type: 'string', multiple: true },
     'smoke-only': { type: 'boolean' },
+    'order-host': { type: 'boolean' },
   },
 });
-assert.ok(!values['smoke-only'] || !values.suite, 'Use --suite or --smoke-only.');
+assert.ok(!values['smoke-only'] || !values.suite && !values['order-host'], 'Use --suite and --order-host for order checks, or use --smoke-only.');
 const fullExamples = !values['smoke-only'] && !values.suite;
+const checksOrderHost = fullExamples || values['order-host'];
 const examplesMode = fullExamples ? 'full' : 'selective';
 const retained = values.retain === undefined ? undefined : resolve(values.retain);
 if (retained !== undefined) {
@@ -107,54 +109,12 @@ try {
   }
   const inspectorBin = join(app, 'node_modules/.bin/owenflow-inspect');
   assert.ok(!existsSync(inspectorBin), 'The core installation exposed the optional inspector command');
-  // Run the portable probe before adding the inspector package to the consumer.
+  // Run the portable probe in the core-only consumer.
   const installedProbe = join(app, 'recording-consumer.mjs');
   cpSync(join(root, '.dev/fixtures/recording-consumer.mjs'), installedProbe);
   run(installedProbe, [], scratch);
 
-  const [inspector] = JSON.parse(run(npm, [
-    'pack', '--workspace', '@typicalday/owenflow-inspect', '--json', '--pack-destination', scratch,
-  ], root));
-  assert.equal(inspector.name, '@typicalday/owenflow-inspect');
-  assert.equal(inspector.filename, `typicalday-owenflow-inspect-${pkg.version}.tgz`);
-  const inspectorTarball = join(scratch, inspector.filename);
-  const inspectorDigest = sha256(readFileSync(inspectorTarball));
-  const inspectorManifest = JSON.parse(execFileSync('tar', [
-    '-xOzf', inspectorTarball, 'package/package.json',
-  ], { encoding: 'utf8' }));
-  assert.equal(inspectorManifest.name, inspector.name);
-  assert.equal(inspectorManifest.version, pkg.version);
-  assert.equal(inspectorManifest.license, 'Apache-2.0');
-  assert.deepEqual(inspectorManifest.publishConfig, manifest.publishConfig);
-  assert.deepEqual(inspectorManifest.peerDependencies, { [pkg.name]: pkg.version });
-  assert.equal(inspectorManifest.dependencies, undefined);
-  assert.deepEqual(inspectorManifest.bin, { 'owenflow-inspect': 'ui/cli.mjs' });
-  assert.deepEqual(inspectorManifest.exports, {
-    './filesystem': { types: './filesystem/store.d.mts', default: './filesystem/store.mjs' },
-  });
-  assert.deepEqual(inspector.files.map(({ path }) => path).sort(), [
-    'LICENSE', 'README.md', 'filesystem/store.d.mts', 'filesystem/store.mjs', 'package.json',
-    'ui/app.mjs', 'ui/cli.mjs', 'ui/graph.mjs', 'ui/index.html', 'ui/record.mjs',
-    'ui/server.mjs', 'ui/style.css', 'ui/ui.mjs',
-  ]);
-
-  const local = join(scratch, 'local-inspector');
-  mkdirSync(local);
-  writeFileSync(join(local, 'package.json'), JSON.stringify({ name: 'owenflow-inspector-check', private: true, type: 'module' }));
-  run(npm, [
-    'install', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock',
-    tarball, inspectorTarball,
-  ], local);
-  const localInstalled = JSON.parse(run(npm, ['ls', '--omit=dev', '--all', '--json'], local));
-  assert.deepEqual(Object.keys(localInstalled.dependencies).sort(), [pkg.name, inspector.name]);
-  assert.equal(localInstalled.dependencies[inspector.name].dependencies[pkg.name].version, pkg.version);
-  const localBin = join(local, 'node_modules/.bin/owenflow-inspect');
-  assert.match(run(localBin, ['--help'], local), /owenflow-inspect/);
-  const localProbe = join(local, 'recording-consumer.mjs');
-  cpSync(installedProbe, localProbe);
-  run(localProbe, [localBin], local);
   rmSync(installedProbe);
-  console.log(`Verified ${inspector.name}@${inspector.version} with the isolated filesystem sink and inspector CLI.`);
   run(npm, [
     'install', '--save-dev', '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock',
     tarball, 'typescript@5.9.3',
@@ -254,7 +214,49 @@ console.log(JSON.stringify({ text, status: result.trace[1]?.status, selected: pl
   run(tsc, ['--module', 'NodeNext', '--target', 'ES2023', '--strict', '--outDir', 'dist', 'consumer.mts'], app, 'inherit');
   run(join(app, 'dist/consumer.mjs'), [], app, 'inherit');
 
-  writeFileSync(join(local, 'filesystem-consumer.mts'), `
+  if (fullExamples) {
+    const [inspector] = JSON.parse(run(npm, [
+      'pack', '--workspace', '@typicalday/owenflow-inspect', '--json', '--pack-destination', scratch,
+    ], root));
+    assert.equal(inspector.name, '@typicalday/owenflow-inspect');
+    assert.equal(inspector.filename, `typicalday-owenflow-inspect-${pkg.version}.tgz`);
+    const inspectorTarball = join(scratch, inspector.filename);
+    const inspectorDigest = sha256(readFileSync(inspectorTarball));
+    const inspectorManifest = JSON.parse(execFileSync('tar', [
+      '-xOzf', inspectorTarball, 'package/package.json',
+    ], { encoding: 'utf8' }));
+    assert.equal(inspectorManifest.name, inspector.name);
+    assert.equal(inspectorManifest.version, pkg.version);
+    assert.equal(inspectorManifest.license, 'Apache-2.0');
+    assert.deepEqual(inspectorManifest.publishConfig, manifest.publishConfig);
+    assert.deepEqual(inspectorManifest.peerDependencies, { [pkg.name]: pkg.version });
+    assert.equal(inspectorManifest.dependencies, undefined);
+    assert.deepEqual(inspectorManifest.bin, { 'owenflow-inspect': 'ui/cli.mjs' });
+    assert.deepEqual(inspectorManifest.exports, {
+      './filesystem': { types: './filesystem/store.d.mts', default: './filesystem/store.mjs' },
+    });
+    assert.deepEqual(inspector.files.map(({ path }) => path).sort(), [
+      'LICENSE', 'README.md', 'filesystem/store.d.mts', 'filesystem/store.mjs', 'package.json',
+      'ui/app.mjs', 'ui/cli.mjs', 'ui/graph.mjs', 'ui/index.html', 'ui/record.mjs',
+      'ui/server.mjs', 'ui/style.css', 'ui/ui.mjs',
+    ]);
+
+    const local = join(scratch, 'local-inspector');
+    mkdirSync(local);
+    writeFileSync(join(local, 'package.json'), JSON.stringify({ name: 'owenflow-inspector-check', private: true, type: 'module' }));
+    run(npm, [
+      'install', '--omit=dev', '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock',
+      tarball, inspectorTarball,
+    ], local);
+    const localInstalled = JSON.parse(run(npm, ['ls', '--omit=dev', '--all', '--json'], local));
+    assert.deepEqual(Object.keys(localInstalled.dependencies).sort(), [pkg.name, inspector.name]);
+    assert.equal(localInstalled.dependencies[inspector.name].dependencies[pkg.name].version, pkg.version);
+    const localBin = join(local, 'node_modules/.bin/owenflow-inspect');
+    assert.match(run(localBin, ['--help'], local), /owenflow-inspect/);
+    const localProbe = join(local, 'recording-consumer.mjs');
+    cpSync(join(root, '.dev/fixtures/recording-consumer.mjs'), localProbe);
+    run(localProbe, [localBin], local);
+    writeFileSync(join(local, 'filesystem-consumer.mts'), `
 import type { RecordingSink } from "@typicalday/owenflow/recording";
 import { fileRecordingSink, listRecordings } from "@typicalday/owenflow-inspect/filesystem";
 import type { RecordingSummary } from "@typicalday/owenflow-inspect/filesystem";
@@ -263,7 +265,12 @@ const sink: RecordingSink = fileRecordingSink("recordings");
 const list: Promise<RecordingSummary[]> = listRecordings("recordings");
 void [sink, list];
 `);
-  run(tsc, ['--module', 'NodeNext', '--target', 'ES2023', '--strict', '--noEmit', 'filesystem-consumer.mts'], local, 'inherit');
+    run(tsc, ['--module', 'NodeNext', '--target', 'ES2023', '--strict', '--noEmit', 'filesystem-consumer.mts'], local, 'inherit');
+    assert.equal(sha256(readFileSync(inspectorTarball)), inspectorDigest, 'The inspector tarball changed during the package checks.');
+    console.log(`Verified ${inspector.name}@${inspector.version} with the isolated filesystem sink and inspector CLI.`);
+  } else {
+    console.log('Installed inspector package deferred by repository selection.');
+  }
 
   if (!values['smoke-only']) {
     const orderFixture = join(scratch, 'order-fixture');
@@ -275,18 +282,24 @@ void [sink, list];
       filter: (file) => !relative(orderSource, file).split('/').some((part) => ignored.has(part)),
     });
     writeFileSync(join(orderFixture, 'package.json'), JSON.stringify({ name: 'create-order-check', private: true, type: 'module' }));
-    for (const file of [
-      'hosts/create-order/cli.ts', 'hosts/create-order/http.ts', 'hosts/create-order/invocation.ts',
-      '.dev/order-cli.test.mjs', '.dev/order-http.test.mjs', '.dev/workerd/order-http-cases.mjs',
-    ]) {
-      cpSync(join(root, file), join(orderFixture, file));
+    if (checksOrderHost) {
+      for (const file of [
+        'hosts/create-order/cli.ts', 'hosts/create-order/http.ts', 'hosts/create-order/invocation.ts',
+        '.dev/order-cli.test.mjs', '.dev/order-http.test.mjs', '.dev/workerd/order-http-cases.mjs',
+      ]) {
+        cpSync(join(root, file), join(orderFixture, file));
+      }
     }
     const orderBase = fullExamples ? commitFixture(createOrder, ['.']) : undefined;
     run(npm, [
       'install', '--no-save', '--ignore-scripts', '--no-audit', '--no-fund', '--no-package-lock',
       tarball, `hono@${pkg.devDependencies.hono}`, `@types/node@${pkg.devDependencies['@types/node']}`,
     ], orderFixture);
-    runTests(orderFixture, ['.dev/order-cli.test.mjs', '.dev/order-http.test.mjs']);
+    if (checksOrderHost) {
+      runTests(orderFixture, ['.dev/order-cli.test.mjs', '.dev/order-http.test.mjs']);
+    } else {
+      console.log('Installed create-order host suites deferred by repository selection.');
+    }
 
     const orderInventory = JSON.parse(readFileSync(join(createOrder, '.owenflow-policy.json'), 'utf8'));
     const orderSuites = fullSuites(createOrder);
@@ -346,7 +359,6 @@ void [sink, list];
 
   const testedBytes = readFileSync(tarball);
   assert.equal(sha256(testedBytes), testedDigest, 'The tarball changed during the package checks.');
-  assert.equal(sha256(readFileSync(inspectorTarball)), inspectorDigest, 'The inspector tarball changed during the package checks.');
   if (retained !== undefined) {
     mkdirSync(retained);
     try {

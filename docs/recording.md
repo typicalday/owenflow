@@ -60,3 +60,5 @@ The recorder works in memory until the host finishes it. A terminated process ca
 | Host | Choose the policy, map transport inputs and outputs, supply a revision, and deliver finished records. | [Shared HTTP cases](../.dev/workerd/order-http-cases.mjs) and [transport tests](../.dev/order-http.test.mjs) |
 | Storage adapter | Persist a versioned document with create-only semantics. | [Filesystem and viewer tests](../.dev/inspector.test.mjs) and [R2 tests](../test/r2-recording.test.ts) |
 | Verification tooling | Check layer imports, demonstrate forbidden edges, exercise the installed package, and bundle and run the portable path in workerd. | [Boundary checks](../.dev/runtime-boundaries.mjs), [negative controls](../.dev/runtime-boundaries.test.mjs), and [Worker probe](../.dev/workerd/probe.mjs) |
+
+A selective change that reaches the order workflow runs its host acceptance cases and Worker probe. An unrelated example edit defers the order host suites. Full verification also installs the optional inspector from its tarball and opens a saved invocation through its CLI.
