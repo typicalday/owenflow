@@ -1,5 +1,5 @@
 {
   "delegatedPaths": ["examples/normalize-message/steps/normalize-message/run.ts"],
   "stepTasks": [],
-  "platformApproverIds": []
+  "platformApproverIds": [131183872]
 }

@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 
 const shaPattern = /^[a-f0-9]{40}$/u;
-const stepPattern = /^examples\/(?:[A-Za-z0-9_-]+\/)+steps\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.ts$/u;
+const stepPattern = /^examples\/(?:[A-Za-z0-9_-]+\/)+steps\/[A-Za-z0-9_-]+\/run\.ts$/u;
 const fileStatuses = new Set(['added', 'removed', 'modified', 'renamed', 'copied', 'changed', 'unchanged']);
 const decisiveReviews = new Set(['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED']);
 const positiveId = (value) => Number.isSafeInteger(value) && value > 0;
@@ -48,21 +48,16 @@ async function listPages(get, path, maximum, expectedCount) {
   return items;
 }
 
-function existingStepPaths(files) {
+function validateFiles(files) {
   const seen = new Set();
-  const paths = [];
   for (const file of files) {
     need(typeof file?.filename === 'string' && !seen.has(file.filename) && fileStatuses.has(file.status),
       'GitHub returned missing, duplicate, or unsupported PR file metadata.');
     seen.add(file.filename);
     if (file.status === 'renamed') {
       need(typeof file.previous_filename === 'string', 'GitHub did not report a renamed file’s original path.');
-      if (stepPattern.test(file.previous_filename)) paths.push(file.previous_filename);
-    } else if (!['added', 'copied', 'unchanged'].includes(file.status) && stepPattern.test(file.filename)) {
-      paths.push(file.filename);
     }
   }
-  return paths;
 }
 
 async function isRegularFile(get, repoPath, commit, path) {
@@ -103,36 +98,29 @@ export async function decidePullRequestScope({ get, repository, number, base, he
   const pull = await get(pullPath);
   verifyPull(pull, context);
   const files = await listPages(get, `${pullPath}/files`, 3000, pull.changed_files);
-  const existing = existingStepPaths(files);
+  validateFiles(files);
   const task = tasks.get(number);
+  if (task) need(task.authorId === pull.user.id, 'This PR author does not match its trusted step-task assignment.');
   let decision;
-
-  if (task || existing.length > 0) {
-    if (task) need(task.authorId === pull.user.id, 'This PR author does not match its trusted step-task assignment.');
-    const file = files[0];
-    const narrow = files.length === 1 && file.status === 'modified' &&
-      delegated.has(file.filename) && (!task || file.filename === task.path);
-    if (narrow) {
-      const comparison = await get(`${repoPath}/compare/${base}...${head}?per_page=1`);
-      const mergeBase = comparison?.merge_base_commit?.sha;
-      need(typeof mergeBase === 'string' && shaPattern.test(mergeBase), 'GitHub did not report the PR merge base.');
-      const [before, after] = await Promise.all([
-        isRegularFile(get, repoPath, mergeBase, file.filename),
-        isRegularFile(get, repoPath, head, file.filename),
-      ]);
-      if (before && after) decision = { kind: 'step-only', path: file.filename };
-    }
-    if (!decision) {
-      if (task) throw new Error(`Designated step task may only modify its existing regular file ${task.path}.`);
-      need(approvers.size > 0,
-        'This PR widens an existing step change. Split the step-only edit from platform changes. No platform reviewers are configured.');
-      const reviews = await listPages(get, `${pullPath}/reviews`, 3000);
-      const approval = platformReview(reviews, approvers, pull.user.id, head);
-      need(approval, `An independent trusted reviewer must approve this head with the review text: Owenflow platform scope approved for ${head}`);
-      decision = { kind: 'approved-platform-change', reviewerId: approval.user.id, reviewId: approval.id };
-    }
-  } else {
-    decision = { kind: 'standard-branch-review' };
+  const [file] = files;
+  if (files.length === 1 && file.status === 'modified' &&
+      delegated.has(file.filename) && (!task || file.filename === task.path)) {
+    const comparison = await get(`${repoPath}/compare/${base}...${head}?per_page=1`);
+    const mergeBase = comparison?.merge_base_commit?.sha;
+    need(typeof mergeBase === 'string' && shaPattern.test(mergeBase), 'GitHub did not report the PR merge base.');
+    const [before, after] = await Promise.all([
+      isRegularFile(get, repoPath, mergeBase, file.filename),
+      isRegularFile(get, repoPath, head, file.filename),
+    ]);
+    if (before && after) decision = { kind: 'step-only', path: file.filename };
+  }
+  if (!decision) {
+    if (task) throw new Error(`Designated step task may only modify its existing regular file ${task.path}.`);
+    need(approvers.size > 0, 'No platform reviewers are configured. A platform change requires independent owner approval.');
+    const reviews = await listPages(get, `${pullPath}/reviews`, 3000);
+    const approval = platformReview(reviews, approvers, pull.user.id, head);
+    need(approval, `An independent trusted reviewer must approve this head with the review text: Owenflow platform scope approved for ${head}`);
+    decision = { kind: 'approved-platform-change', reviewerId: approval.user.id, reviewId: approval.id };
   }
 
   const latest = await get(pullPath);
