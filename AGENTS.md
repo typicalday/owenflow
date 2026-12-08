@@ -4,6 +4,7 @@ The workflow owner defines the graph, artifact roles, schemas, and acceptance ca
 
 - Modify only the implementation paths authorized for the task. Changes to a graph, contract, fixture, test, ownership inventory, toolchain, or CI policy belong to their owners.
 - A handler reads validated input artifacts and returns its declared outputs. Keep business logic and constants inside the owning step. Share a computed result by publishing an artifact. Compose reusable steps at their public entry points in a workflow.
+- Before editing or reviewing a handler, compare its responsibility with its name, contract, and place in the graph. Raise any needed change to a step or artifact boundary with the workflow owner. [Step authoring and review](docs/charter.md#author-and-review-a-step)
 - Keep external I/O in the adapter under the pure handler profile. The adapter decodes the transport and supplies validated inputs. It cannot decide eligibility, select a rate, or duplicate a workflow decision.
 - Give a step unit test explicit artifact fixtures. Run the real graph to verify workflow behavior. The entire graph can determine success, including independent branches.
 - Run the default selective check for normal edits. Run the full check explicitly for exhaustive verification. Keep ownership and lint checks active in both modes. A failing boundary check fails the task.
