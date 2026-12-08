@@ -14,6 +14,14 @@ A developer should be able to explain a request from its workflow, a single deci
 
 A workflow reuses a domain or application step by importing its public contract and entry point. A handler cannot reach into that step or call a parent utility. If two steps need the same rate, assemble the rate-producing step and wire its artifact to both. A private value used by only one step stays inside it. A changed rate can change a later business outcome while every consumer continues to honor its contract.
 
+## Author and review a step
+
+Start with the step's name, contract, unit examples, and neighbors in the graph. In `run.ts`, implement the operation named by the step using the declared inputs. Keep calculations and branches together when they serve that operation and their intermediate results are private. Publish a named artifact when another step or caller needs the result. The existing step can publish it if it belongs to the same operation. Split out a decision when it has a purpose you can name and test independently.
+
+Review the handler alongside the graph. Ask “What happens here that I would miss by reading the workflow?” A step named `decide-order` that also charges a card would hide a payment from the graph and make a receipt decision harder to test. An artifact fixture should be enough to test the decision without mocking a payment provider. If the change calls for a new step, artifact, or binding beyond the delegated edit, tell the workflow owner which result needs to cross the boundary and who will consume it. The workflow owner approves changes to the contract, graph, and tests.
+
+Under the pure handler profile, keep external I/O in the host. Seed the facts the workflow needs as input artifacts, return business outcomes as output artifacts, and let the host map the outcomes to responses or perform external actions. Unit-test the decision by supplying declared input fixtures and asserting the output, including relevant refusal and boundary cases. Run the actual graph to verify the wiring and the resulting behavior. [Order workflow examples](../examples/create-order/README.md#follow-a-step-decision)
+
 ## Where files belong
 
 Keep a runnable example together under `examples/<application>/`, including its entry points, workflows, sample inputs, tests and walkthrough. Put package-specific source and tests with the package that ships the capability. Repository verification owns the probes that install packages or run the same example in another environment. Repository lint flags JavaScript and TypeScript outside the approved source directories.

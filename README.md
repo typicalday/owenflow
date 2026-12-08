@@ -44,6 +44,8 @@ Open an order that returned HTTP 409 and follow its receipt back to the calculat
 
 A step has a protected contract, a private implementation, and unit tests that supply input artifacts. Business logic and constants stay with that step. If several steps need a result, their workflows register the producer and bind its artifact. Workflow code assembles steps. Handler code cannot import another handler or a parent workflow's logic.
 
+Review a handler against its name, contract, and place in the graph. The order example shows why the receipt decision stays together and why the shared delivery rate has its own step. [Step authoring and review](https://github.com/typicalday/owenflow/blob/main/docs/charter.md#author-and-review-a-step) · [Order example](https://github.com/typicalday/owenflow/blob/main/examples/create-order/README.md#follow-a-step-decision)
+
 Verification starts with the files that changed. A base-rate edit selects the producer's unit tests and acceptance tests for both workflows that register it. The stock-allocation unit suite can stay deferred. Changing a side branch still selects whole-workflow acceptance because an error in that branch can fail the request. Both selective and full runs enforce the source boundaries.
 
 ```sh

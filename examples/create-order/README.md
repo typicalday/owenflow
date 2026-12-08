@@ -78,6 +78,14 @@ npm install --save-dev typescript@5.9.3 ../typicalday-owenflow-inspect-*.tgz
 ./node_modules/.bin/owenflow-check --full
 ```
 
+## Follow a step decision
+
+The order graph uses `total-order` to add merchandise and delivery charges, then `decide-order` to determine the receipt. The decision handler reads allocation, total, and purchase limit. Its branches for unavailable stock, unavailable delivery, and an over-budget total belong together because they determine one receipt, including which refusal takes precedence. Recalculating delivery charges there would duplicate work owned upstream. The base rate has its own step because the delivery quote and the budget review both consume it. [Order graph](workflows/order/workflow.ts) · [Decision handler](workflows/order/steps/decide-order/run.ts)
+
+The decision unit test supplies allocation, total, and purchase-limit artifacts directly. It checks acceptance at the exact limit, refusal at one cent over, and the stock refusal taking precedence when delivery is also unavailable. The order acceptance suite runs the graph and verifies the receipt, the independent budget assessment, and the shared base-rate occurrence. [Decision unit test](workflows/order/steps/decide-order/run.test.ts) · [Order acceptance suite](workflows/order/order.test.mjs)
+
+The receipt makes the business decision visible to callers. The HTTP host decodes the request, maps the receipt to HTTP 201 or 409, and saves a recording when configured. [HTTP host](hosts/http.ts)
+
 ## Add a step
 
 Use `calculate-base-rate` as the pattern when adding another delivery decision.
