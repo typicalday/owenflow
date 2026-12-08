@@ -1,5 +1,6 @@
 {
   "delegatedPaths": ["examples/normalize-message/steps/normalize-message/run.ts"],
+  "delegatedReview": { "publisherId": 362077424, "reviewerId": 362538569 },
   "stepTasks": [],
   "platformApproverIds": [131183872]
 }
