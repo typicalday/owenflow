@@ -8,6 +8,8 @@ const stepPattern = /^examples\/(?:[A-Za-z0-9_-]+\/)+steps\/[A-Za-z0-9_-]+\/run\
 const fileStatuses = new Set(['added', 'removed', 'modified', 'renamed', 'copied', 'changed', 'unchanged']);
 const decisiveReviews = new Set(['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED']);
 const nonDecisiveReviews = new Set(['COMMENTED', 'PENDING']);
+const publisherLogin = 'owenflow-publisher[bot]';
+const reviewerLogin = 'owenflow-reviewer[bot]';
 const positiveId = (value) => Number.isSafeInteger(value) && value > 0;
 
 function need(condition, message) {
@@ -19,14 +21,14 @@ function readPolicy(policy) {
   need(Array.isArray(delegatedPaths) && delegatedPaths.every((path) => typeof path === 'string' && stepPattern.test(path)),
     'Trusted policy has an invalid delegatedPaths list.');
   const { publisherId, reviewerId } = delegatedReview ?? {};
-  need(positiveId(publisherId) && positiveId(reviewerId) && publisherId !== reviewerId,
+  need(delegatedReview === null || positiveId(publisherId) && positiveId(reviewerId) && publisherId !== reviewerId,
     'Trusted policy must identify distinct delegated publisher and reviewer bot accounts.');
   need(Array.isArray(platformApproverIds) && platformApproverIds.every(positiveId),
     'Trusted policy has an invalid platformApproverIds list.');
   need(!platformApproverIds.includes(publisherId) && !platformApproverIds.includes(reviewerId),
     'Delegated bot accounts cannot be platform approvers.');
   need(Array.isArray(stepTasks) && stepTasks.every((task) => task && positiveId(task.pullRequest) &&
-    task.authorId === publisherId && delegatedPaths.includes(task.path)), 'Trusted policy has an invalid stepTasks list.');
+    positiveId(task.authorId) && task.authorId === publisherId && delegatedPaths.includes(task.path)), 'Trusted policy has an invalid stepTasks list.');
   const tasks = new Map(stepTasks.map((task) => [task.pullRequest, task]));
   need(tasks.size === stepTasks.length, 'Trusted policy designates a pull request more than once.');
   return { delegated: new Set(delegatedPaths), publisherId, reviewerId, approvers: new Set(platformApproverIds), tasks };
@@ -84,7 +86,7 @@ async function isRegularFile(get, repoPath, commit, path) {
   return false;
 }
 
-function exactApproval(reviews, { approvers, author, type, head, body }) {
+function exactApproval(reviews, { approvers, author, type, login, head, body }) {
   const latest = new Map();
   // GitHub returns reviews in chronological order, including across pages.
   for (const review of reviews) {
@@ -93,7 +95,8 @@ function exactApproval(reviews, { approvers, author, type, head, body }) {
     need(decisiveReviews.has(review.state), 'GitHub returned an unsupported state for a trusted review.');
     latest.set(reviewer, review);
   }
-  return [...latest.values()].find((review) => review.user.type === type && review.state === 'APPROVED' &&
+  return [...latest.values()].find((review) => review.user.type === type &&
+    (login === undefined || review.user.login === login) && review.state === 'APPROVED' &&
     review.commit_id === head && positiveId(review.id) && typeof review.body === 'string' && review.body.trim() === body);
 }
 
@@ -110,7 +113,7 @@ export async function decidePullRequestScope({ get, repository, number, base, he
   validateFiles(files);
   const task = tasks.get(number);
   if (task) need(task.authorId === pull.user.id, 'This PR author does not match its trusted step-task assignment.');
-  const delegatedPublisher = pull.user.id === publisherId && pull.user.type === 'Bot';
+  const delegatedPublisher = pull.user.id === publisherId && pull.user.type === 'Bot' && pull.user.login === publisherLogin;
   if (task) need(delegatedPublisher, 'A designated step task requires the trusted delegated publisher bot.');
   let decision;
   const [file] = files;
@@ -126,7 +129,7 @@ export async function decidePullRequestScope({ get, repository, number, base, he
     if (before && after) {
       const body = `Owenflow delegated step approved for ${head} against ${base} at ${file.filename}`;
       const reviews = await listPages(get, `${pullPath}/reviews`, 3000);
-      const approval = exactApproval(reviews, { approvers: new Set([reviewerId]), author: pull.user.id, type: 'Bot', head, body });
+      const approval = exactApproval(reviews, { approvers: new Set([reviewerId]), author: pull.user.id, type: 'Bot', login: reviewerLogin, head, body });
       need(approval, `The independent delegated reviewer bot must approve this head, base, and path with the review text: ${body}`);
       decision = { kind: 'step-only', path: file.filename, reviewerId: approval.user.id, reviewId: approval.id };
     }
@@ -143,7 +146,8 @@ export async function decidePullRequestScope({ get, repository, number, base, he
 
   const latest = await get(pullPath);
   verifyPull(latest, context);
-  need(latest.changed_files === pull.changed_files && latest.user.id === pull.user.id && latest.user.type === pull.user.type,
+  need(latest.changed_files === pull.changed_files && latest.user.id === pull.user.id && latest.user.type === pull.user.type &&
+    latest.user.login === pull.user.login,
     'PR metadata changed during verification. Rerun the check for the latest PR event.');
   return decision;
 }

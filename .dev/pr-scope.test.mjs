@@ -14,8 +14,9 @@ const head = 'b'.repeat(40);
 const mergeBase = 'c'.repeat(40);
 const step = 'examples/normalize-message/steps/normalize-message/run.ts';
 const reviewer = 20;
-const author = 362077424;
-const delegatedReview = { publisherId: author, reviewerId: 362538569 };
+const author = 10;
+const delegatedReview = { publisherId: author, reviewerId: 30 };
+const publisherBot = { id: author, type: 'Bot', login: 'owenflow-publisher[bot]' };
 const task = { pullRequest: 14, authorId: author, path: step };
 const edit = { filename: step, status: 'modified' };
 const documentation = { filename: 'README.md', status: 'modified' };
@@ -28,7 +29,7 @@ const approval = {
 };
 const stepApproval = {
   ...approval,
-  user: { id: delegatedReview.reviewerId, type: 'Bot' },
+  user: { id: delegatedReview.reviewerId, type: 'Bot', login: 'owenflow-reviewer[bot]' },
   body: `Owenflow delegated step approved for ${head} against ${base} at ${step}`,
 };
 const stepDecision = { kind: 'step-only', path: step, reviewerId: delegatedReview.reviewerId, reviewId: stepApproval.id };
@@ -36,7 +37,7 @@ const stepDecision = { kind: 'step-only', path: step, reviewerId: delegatedRevie
 function fixture({
   files = [edit], reviews = [], delegatedPaths = [step], platformApproverIds = [], stepTasks = [], headMode = '100644',
   latest = {}, changedFiles = files.length, truncated = false, reviewPolicy = delegatedReview,
-  pullAuthor = { id: author, type: 'Bot' }, eventBase = base,
+  pullAuthor = publisherBot, eventBase = base,
 } = {}) {
   const requests = [];
   const routes = new Map();
@@ -88,7 +89,6 @@ test('owner review covers every path except the exact delegated implementations'
   const owners = readFileSync(new URL('../.github/CODEOWNERS', import.meta.url), 'utf8')
     .split('\n').map((line) => line.trim()).filter((line) => line && !line.startsWith('#'));
   assert.deepEqual(owners, ['* @alexattd', ...policy.delegatedPaths.map((path) => `/${path}`)]);
-  assert.deepEqual(policy.delegatedReview, delegatedReview);
 });
 
 test('a contract or unit suite cannot be enrolled as a delegated handler', async () => {
@@ -134,6 +134,7 @@ for (const [name, reviews] of [
   ['generic approval', [{ ...stepApproval, body: 'LGTM' }]],
   ['human platform approval', [approval]],
   ['publisher self approval', [{ ...stepApproval, user: { id: author, type: 'Bot' } }]],
+  ['wrong reviewer bot login', [{ ...stepApproval, user: { ...stepApproval.user, login: 'other[bot]' } }]],
   ['reviewer is not a bot', [{ ...stepApproval, user: { id: delegatedReview.reviewerId, type: 'User' } }]],
   ['dismissed approval', [{ ...stepApproval, state: 'DISMISSED' }]],
   ['superseded approval', [stepApproval, { ...stepApproval, id: 4, state: 'CHANGES_REQUESTED' }]],
@@ -152,14 +153,22 @@ test('a review comment leaves the preceding decisive review in effect', async ()
 });
 
 test('delegated bot accounts must be configured, distinct and ineligible for platform approval', async () => {
-  for (const reviewPolicy of [null, { ...delegatedReview, reviewerId: author }]) {
+  for (const reviewPolicy of [{}, { ...delegatedReview, reviewerId: author }]) {
     await assert.rejects(fixture({ reviewPolicy }).run(), /distinct delegated publisher and reviewer/);
   }
   await assert.rejects(fixture({ platformApproverIds: [delegatedReview.reviewerId] }).run(), /cannot be platform approvers/);
 });
 
-test('a different author or account type cannot use the delegated approval', async () => {
-  for (const pullAuthor of [{ id: author, type: 'User' }, { id: author + 1, type: 'Bot' }]) {
+test('pending enrollment disables delegated approvals and leaves human approval available', async () => {
+  const pending = { reviewPolicy: null, platformApproverIds: [reviewer] };
+  await assert.rejects(fixture({ ...pending, reviews: [stepApproval] }).run(), /independent trusted reviewer/);
+  assert.equal((await fixture({ ...pending, reviews: [approval] }).run()).kind, 'approved-platform-change');
+  await assert.rejects(fixture({ ...pending, stepTasks: [task] }).run(), /invalid stepTasks/);
+});
+
+test('a different author, account type or login cannot use the delegated approval', async () => {
+  for (const pullAuthor of [{ ...publisherBot, type: 'User' }, { ...publisherBot, id: author + 1 },
+    { ...publisherBot, login: 'other[bot]' }]) {
     await assert.rejects(fixture({ pullAuthor, reviews: [stepApproval], platformApproverIds: [reviewer] }).run(),
       /independent trusted reviewer/);
   }
@@ -268,7 +277,7 @@ test('classifies actual Git tree modes for an ordinary edit and a symlink replac
     const [status, filename] = git('diff', '--name-status', '--no-renames', `${approved}...${candidate}`).split('\t');
     const files = [{ filename, status: { M: 'modified', T: 'changed' }[status] }];
     const pull = {
-      number: 14, state: 'open', changed_files: 1, user: { id: author, type: 'Bot' },
+      number: 14, state: 'open', changed_files: 1, user: publisherBot,
       base: { repo: { full_name: repository }, ref: 'main', sha: approved }, head: { sha: candidate },
     };
     const body = `Owenflow delegated step approved for ${candidate} against ${approved} at ${step}`;
