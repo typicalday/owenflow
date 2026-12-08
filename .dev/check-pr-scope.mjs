@@ -7,6 +7,9 @@ const shaPattern = /^[a-f0-9]{40}$/u;
 const stepPattern = /^examples\/(?:[A-Za-z0-9_-]+\/)+steps\/[A-Za-z0-9_-]+\/run\.ts$/u;
 const fileStatuses = new Set(['added', 'removed', 'modified', 'renamed', 'copied', 'changed', 'unchanged']);
 const decisiveReviews = new Set(['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED']);
+const nonDecisiveReviews = new Set(['COMMENTED', 'PENDING']);
+const publisherLogin = 'owenflow-publisher[bot]';
+const reviewerLogin = 'owenflow-reviewer[bot]';
 const positiveId = (value) => Number.isSafeInteger(value) && value > 0;
 
 function need(condition, message) {
@@ -14,16 +17,21 @@ function need(condition, message) {
 }
 
 function readPolicy(policy) {
-  const { delegatedPaths, stepTasks, platformApproverIds } = policy;
-  need(Array.isArray(delegatedPaths) && delegatedPaths.every((path) => stepPattern.test(path)),
+  const { delegatedPaths, delegatedReview, stepTasks, platformApproverIds } = policy;
+  need(Array.isArray(delegatedPaths) && delegatedPaths.every((path) => typeof path === 'string' && stepPattern.test(path)),
     'Trusted policy has an invalid delegatedPaths list.');
+  const { publisherId, reviewerId } = delegatedReview ?? {};
+  need(delegatedReview === null || positiveId(publisherId) && positiveId(reviewerId) && publisherId !== reviewerId,
+    'Trusted policy must identify distinct delegated publisher and reviewer bot accounts.');
   need(Array.isArray(platformApproverIds) && platformApproverIds.every(positiveId),
     'Trusted policy has an invalid platformApproverIds list.');
+  need(!platformApproverIds.includes(publisherId) && !platformApproverIds.includes(reviewerId),
+    'Delegated bot accounts cannot be platform approvers.');
   need(Array.isArray(stepTasks) && stepTasks.every((task) => task && positiveId(task.pullRequest) &&
-    positiveId(task.authorId) && delegatedPaths.includes(task.path)), 'Trusted policy has an invalid stepTasks list.');
+    positiveId(task.authorId) && task.authorId === publisherId && delegatedPaths.includes(task.path)), 'Trusted policy has an invalid stepTasks list.');
   const tasks = new Map(stepTasks.map((task) => [task.pullRequest, task]));
   need(tasks.size === stepTasks.length, 'Trusted policy designates a pull request more than once.');
-  return { delegated: new Set(delegatedPaths), approvers: new Set(platformApproverIds), tasks };
+  return { delegated: new Set(delegatedPaths), publisherId, reviewerId, approvers: new Set(platformApproverIds), tasks };
 }
 
 function verifyPull(pull, { base, head, number, repository }) {
@@ -78,21 +86,25 @@ async function isRegularFile(get, repoPath, commit, path) {
   return false;
 }
 
-function platformReview(reviews, approvers, author, head) {
+function exactApproval(reviews, { approvers, author, type, login, head, body }) {
   const latest = new Map();
+  // GitHub returns reviews in chronological order, including across pages.
   for (const review of reviews) {
-    if (review.user?.type === 'User' && review.user.id !== author && approvers.has(review.user.id) &&
-        decisiveReviews.has(review.state)) latest.set(review.user.id, review);
+    const reviewer = review?.user?.id;
+    if (reviewer === author || !approvers.has(reviewer) || nonDecisiveReviews.has(review.state)) continue;
+    need(decisiveReviews.has(review.state), 'GitHub returned an unsupported state for a trusted review.');
+    latest.set(reviewer, review);
   }
-  return [...latest.values()].find((review) => review.state === 'APPROVED' && review.commit_id === head &&
-    positiveId(review.id) && review.body?.trim() === `Owenflow platform scope approved for ${head}`);
+  return [...latest.values()].find((review) => review.user.type === type &&
+    (login === undefined || review.user.login === login) && review.state === 'APPROVED' &&
+    review.commit_id === head && positiveId(review.id) && typeof review.body === 'string' && review.body.trim() === body);
 }
 
 export async function decidePullRequestScope({ get, repository, number, base, head, policy }) {
   need(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/u.test(repository) && positiveId(number) &&
     shaPattern.test(base) && shaPattern.test(head), 'Expected an open PR event with exact base and head commit SHAs.');
   const context = { repository, number, base, head };
-  const { delegated, approvers, tasks } = readPolicy(policy);
+  const { delegated, publisherId, reviewerId, approvers, tasks } = readPolicy(policy);
   const repoPath = `/repos/${repository}`;
   const pullPath = `${repoPath}/pulls/${number}`;
   const pull = await get(pullPath);
@@ -101,9 +113,11 @@ export async function decidePullRequestScope({ get, repository, number, base, he
   validateFiles(files);
   const task = tasks.get(number);
   if (task) need(task.authorId === pull.user.id, 'This PR author does not match its trusted step-task assignment.');
+  const delegatedPublisher = pull.user.id === publisherId && pull.user.type === 'Bot' && pull.user.login === publisherLogin;
+  if (task) need(delegatedPublisher, 'A designated step task requires the trusted delegated publisher bot.');
   let decision;
   const [file] = files;
-  if (files.length === 1 && file.status === 'modified' &&
+  if (delegatedPublisher && files.length === 1 && file.status === 'modified' &&
       delegated.has(file.filename) && (!task || file.filename === task.path)) {
     const comparison = await get(`${repoPath}/compare/${base}...${head}?per_page=1`);
     const mergeBase = comparison?.merge_base_commit?.sha;
@@ -112,20 +126,28 @@ export async function decidePullRequestScope({ get, repository, number, base, he
       isRegularFile(get, repoPath, mergeBase, file.filename),
       isRegularFile(get, repoPath, head, file.filename),
     ]);
-    if (before && after) decision = { kind: 'step-only', path: file.filename };
+    if (before && after) {
+      const body = `Owenflow delegated step approved for ${head} against ${base} at ${file.filename}`;
+      const reviews = await listPages(get, `${pullPath}/reviews`, 3000);
+      const approval = exactApproval(reviews, { approvers: new Set([reviewerId]), author: pull.user.id, type: 'Bot', login: reviewerLogin, head, body });
+      need(approval, `The independent delegated reviewer bot must approve this head, base, and path with the review text: ${body}`);
+      decision = { kind: 'step-only', path: file.filename, reviewerId: approval.user.id, reviewId: approval.id };
+    }
   }
   if (!decision) {
     if (task) throw new Error(`Designated step task may only modify its existing regular file ${task.path}.`);
     need(approvers.size > 0, 'No platform reviewers are configured. A platform change requires independent owner approval.');
     const reviews = await listPages(get, `${pullPath}/reviews`, 3000);
-    const approval = platformReview(reviews, approvers, pull.user.id, head);
-    need(approval, `An independent trusted reviewer must approve this head with the review text: Owenflow platform scope approved for ${head}`);
+    const body = `Owenflow platform scope approved for ${head}`;
+    const approval = exactApproval(reviews, { approvers, author: pull.user.id, type: 'User', head, body });
+    need(approval, `An independent trusted reviewer must approve this head with the review text: ${body}`);
     decision = { kind: 'approved-platform-change', reviewerId: approval.user.id, reviewId: approval.id };
   }
 
   const latest = await get(pullPath);
   verifyPull(latest, context);
-  need(latest.changed_files === pull.changed_files && latest.user.id === pull.user.id,
+  need(latest.changed_files === pull.changed_files && latest.user.id === pull.user.id && latest.user.type === pull.user.type &&
+    latest.user.login === pull.user.login,
     'PR metadata changed during verification. Rerun the check for the latest PR event.');
   return decision;
 }
@@ -156,7 +178,7 @@ async function run() {
     return response.json();
   };
   const decision = await decidePullRequestScope({ get, repository, number, base, head, policy });
-  console.log(`PR #${number} at ${head}: ${JSON.stringify(decision)}`);
+  console.log(`PR #${number} at ${head} against ${base}: ${JSON.stringify(decision)}`);
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

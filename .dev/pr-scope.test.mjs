@@ -15,6 +15,8 @@ const mergeBase = 'c'.repeat(40);
 const step = 'examples/normalize-message/steps/normalize-message/run.ts';
 const reviewer = 20;
 const author = 10;
+const delegatedReview = { publisherId: author, reviewerId: 30 };
+const publisherBot = { id: author, type: 'Bot', login: 'owenflow-publisher[bot]' };
 const task = { pullRequest: 14, authorId: author, path: step };
 const edit = { filename: step, status: 'modified' };
 const documentation = { filename: 'README.md', status: 'modified' };
@@ -25,10 +27,17 @@ const approval = {
   state: 'APPROVED',
   body: `Owenflow platform scope approved for ${head}`,
 };
+const stepApproval = {
+  ...approval,
+  user: { id: delegatedReview.reviewerId, type: 'Bot', login: 'owenflow-reviewer[bot]' },
+  body: `Owenflow delegated step approved for ${head} against ${base} at ${step}`,
+};
+const stepDecision = { kind: 'step-only', path: step, reviewerId: delegatedReview.reviewerId, reviewId: stepApproval.id };
 
 function fixture({
   files = [edit], reviews = [], delegatedPaths = [step], platformApproverIds = [], stepTasks = [], headMode = '100644',
-  latest = {}, changedFiles = files.length, truncated = false,
+  latest = {}, changedFiles = files.length, truncated = false, reviewPolicy = delegatedReview,
+  pullAuthor = publisherBot, eventBase = base,
 } = {}) {
   const requests = [];
   const routes = new Map();
@@ -36,8 +45,8 @@ function fixture({
     number: 14,
     state: 'open',
     changed_files: changedFiles,
-    user: { id: author },
-    base: { repo: { full_name: repository }, ref: 'main', sha: base },
+    user: pullAuthor,
+    base: { repo: { full_name: repository }, ref: 'main', sha: eventBase },
     head: { sha: head },
   };
   let reads = 0;
@@ -45,8 +54,10 @@ function fixture({
   for (let index = 0; index < files.length; index += 100) {
     routes.set(`${pullPath}/files?per_page=100&page=${1 + index / 100}`, () => files.slice(index, index + 100));
   }
-  routes.set(`${pullPath}/reviews?per_page=100&page=1`, () => reviews);
-  routes.set(`${repoPath}/compare/${base}...${head}?per_page=1`, () => ({ merge_base_commit: { sha: mergeBase } }));
+  for (let index = 0; index <= reviews.length; index += 100) {
+    routes.set(`${pullPath}/reviews?per_page=100&page=${1 + index / 100}`, () => reviews.slice(index, index + 100));
+  }
+  routes.set(`${repoPath}/compare/${eventBase}...${head}?per_page=1`, () => ({ merge_base_commit: { sha: mergeBase } }));
   for (const [commit, mode, seed] of [[mergeBase, '100644', 100], [head, headMode, 200]]) {
     const objectId = (index) => (seed + index).toString(16).padStart(40, '0');
     routes.set(`${repoPath}/git/commits/${commit}`, () => ({ sha: commit, tree: { sha: objectId(0) } }));
@@ -62,8 +73,8 @@ function fixture({
   return {
     requests,
     run: () => decidePullRequestScope({
-      repository, number: 14, base, head,
-      policy: { delegatedPaths, stepTasks, platformApproverIds },
+      repository, number: 14, base: eventBase, head,
+      policy: { delegatedPaths, delegatedReview: reviewPolicy, stepTasks, platformApproverIds },
       get: async (path) => {
         requests.push(path);
         assert.ok(routes.has(path), `Unexpected request ${path}`);
@@ -89,20 +100,83 @@ test('a contract or unit suite cannot be enrolled as a delegated handler', async
 });
 
 test('existing delegated step-only change checks regular files on merge base and head', async () => {
-  const { run, requests } = fixture();
-  assert.deepEqual(await run(), { kind: 'step-only', path: step });
+  const { run, requests } = fixture({ reviews: [stepApproval] });
+  assert.deepEqual(await run(), stepDecision);
   assert.ok(requests.includes(`${repoPath}/git/commits/${mergeBase}`));
   assert.ok(requests.includes(`${repoPath}/git/commits/${head}`));
-  assert.ok(!requests.some((path) => path.includes('/reviews') || path.includes('/blobs')));
+  assert.ok(requests.some((path) => path.includes('/reviews')));
+  assert.ok(!requests.some((path) => path.includes('/blobs')));
 });
 
 test('designated task may edit precisely its assigned step by its assigned author', async () => {
-  assert.deepEqual(await fixture({ stepTasks: [task] }).run(), { kind: 'step-only', path: step });
-  await assert.rejects(fixture({ stepTasks: [{ ...task, authorId: reviewer }] }).run(), /PR author/);
+  assert.deepEqual(await fixture({ stepTasks: [task], reviews: [stepApproval] }).run(), stepDecision);
+  await assert.rejects(fixture({ stepTasks: [task] }).run(), /independent delegated reviewer/);
+  await assert.rejects(fixture({ stepTasks: [{ ...task, authorId: reviewer }] }).run(), /invalid stepTasks/);
+  await assert.rejects(fixture({ stepTasks: [task], pullAuthor: approval.user }).run(), /PR author/);
   await assert.rejects(fixture({ stepTasks: [task], files: [documentation] }).run(), /Designated step task/);
   await assert.rejects(fixture({
     stepTasks: [task], files: [edit, documentation], platformApproverIds: [reviewer], reviews: [approval],
   }).run(), /Designated step task/);
+});
+
+test('a new base requires fresh delegated approval even if the head and merge base are unchanged', async () => {
+  const eventBase = 'd'.repeat(40);
+  await assert.rejects(fixture({ eventBase, reviews: [stepApproval] }).run(), /independent delegated reviewer/);
+  const freshReview = { ...stepApproval, body: stepApproval.body.replace(base, eventBase) };
+  assert.deepEqual(await fixture({ eventBase, reviews: [freshReview] }).run(), stepDecision);
+});
+
+for (const [name, reviews] of [
+  ['absent approval', []],
+  ['approval for an old head', [{ ...stepApproval, commit_id: mergeBase }]],
+  ['approval for a different path', [{ ...stepApproval, body: stepApproval.body.replace(step, 'another/run.ts') }]],
+  ['approval body for an old head', [{ ...stepApproval, body: stepApproval.body.replace(head, mergeBase) }]],
+  ['generic approval', [{ ...stepApproval, body: 'LGTM' }]],
+  ['human platform approval', [approval]],
+  ['publisher self approval', [{ ...stepApproval, user: { id: author, type: 'Bot' } }]],
+  ['wrong reviewer bot login', [{ ...stepApproval, user: { ...stepApproval.user, login: 'other[bot]' } }]],
+  ['reviewer is not a bot', [{ ...stepApproval, user: { id: delegatedReview.reviewerId, type: 'User' } }]],
+  ['dismissed approval', [{ ...stepApproval, state: 'DISMISSED' }]],
+  ['superseded approval', [stepApproval, { ...stepApproval, id: 4, state: 'CHANGES_REQUESTED' }]],
+  ['superseded approval on a subsequent page', [stepApproval,
+    ...Array.from({ length: 99 }, (_, index) => ({ ...stepApproval, id: 100 + index, state: 'COMMENTED' })),
+    { ...stepApproval, id: 200, state: 'DISMISSED' }]],
+]) {
+  test(`rejects a delegated change with ${name}`, async () => {
+    await assert.rejects(fixture({ reviews, platformApproverIds: [reviewer] }).run(), /independent delegated reviewer/);
+  });
+}
+
+test('a review comment leaves the preceding decisive review in effect', async () => {
+  assert.deepEqual(await fixture({ reviews: [stepApproval, { ...stepApproval, id: 4, state: 'COMMENTED' }] }).run(),
+    stepDecision);
+});
+
+test('delegated bot accounts must be configured, distinct and ineligible for platform approval', async () => {
+  for (const reviewPolicy of [{}, { ...delegatedReview, reviewerId: author }]) {
+    await assert.rejects(fixture({ reviewPolicy }).run(), /distinct delegated publisher and reviewer/);
+  }
+  await assert.rejects(fixture({ platformApproverIds: [delegatedReview.reviewerId] }).run(), /cannot be platform approvers/);
+});
+
+test('pending enrollment disables delegated approvals and leaves human approval available', async () => {
+  const pending = { reviewPolicy: null, platformApproverIds: [reviewer] };
+  await assert.rejects(fixture({ ...pending, reviews: [stepApproval] }).run(), /independent trusted reviewer/);
+  assert.equal((await fixture({ ...pending, reviews: [approval] }).run()).kind, 'approved-platform-change');
+  await assert.rejects(fixture({ ...pending, stepTasks: [task] }).run(), /invalid stepTasks/);
+});
+
+test('a different author, account type or login cannot use the delegated approval', async () => {
+  for (const pullAuthor of [{ ...publisherBot, type: 'User' }, { ...publisherBot, id: author + 1 },
+    { ...publisherBot, login: 'other[bot]' }]) {
+    await assert.rejects(fixture({ pullAuthor, reviews: [stepApproval], platformApproverIds: [reviewer] }).run(),
+      /independent trusted reviewer/);
+  }
+});
+
+test('delegated approval cannot authorize a widened change', async () => {
+  await assert.rejects(fixture({ files: [edit, documentation], reviews: [stepApproval], platformApproverIds: [reviewer] }).run(),
+    /independent trusted reviewer/);
 });
 
 test('changes to written guidance follow the platform approval rule', async () => {
@@ -150,23 +224,23 @@ test('trusted explicit review permits independent platform changes for this exac
   });
 });
 
-for (const [name, reviews, platformApproverIds] of [
+for (const [name, reviews, platformApproverIds, pullAuthor] of [
   ['old head', [{ ...approval, commit_id: mergeBase }], [reviewer]],
   ['generic approval', [{ ...approval, body: 'LGTM' }], [reviewer]],
   ['untrusted reviewer', [approval], [reviewer + 1]],
-  ['self approval', [{ ...approval, user: { id: author, type: 'User' } }], [author]],
+  ['self approval', [approval], [reviewer], approval.user],
   ['bot approval', [{ ...approval, user: { id: reviewer, type: 'Bot' } }], [reviewer]],
   ['dismissal', [{ ...approval, state: 'DISMISSED' }], [reviewer]],
   ['later change request', [approval, { ...approval, id: 4, state: 'CHANGES_REQUESTED' }], [reviewer]],
 ]) {
   test(`denies a widened existing step change with ${name}`, async () => {
-    await assert.rejects(fixture({ files: [edit, documentation], reviews, platformApproverIds }).run(),
+    await assert.rejects(fixture({ files: [edit, documentation], reviews, platformApproverIds, pullAuthor }).run(),
       /independent trusted reviewer/);
   });
 }
 
 test('fails closed on stale, incomplete, or structurally ambiguous metadata', async () => {
-  await assert.rejects(fixture({ latest: { head: { sha: mergeBase } } }).run(), /base, or head changed/);
+  await assert.rejects(fixture({ reviews: [stepApproval], latest: { head: { sha: mergeBase } } }).run(), /base, or head changed/);
   await assert.rejects(fixture({ changedFiles: 2 }).run(), /complete PR metadata/);
   await assert.rejects(fixture({ truncated: true }).run(), /complete Git tree/);
   await assert.rejects(fixture({ files: [edit, edit] }).run(), /duplicate/);
@@ -202,15 +276,22 @@ test('classifies actual Git tree modes for an ordinary edit and a symlink replac
     const gitBase = git('merge-base', approved, candidate);
     const [status, filename] = git('diff', '--name-status', '--no-renames', `${approved}...${candidate}`).split('\t');
     const files = [{ filename, status: { M: 'modified', T: 'changed' }[status] }];
+    const pull = {
+      number: 14, state: 'open', changed_files: 1, user: publisherBot,
+      base: { repo: { full_name: repository }, ref: 'main', sha: approved }, head: { sha: candidate },
+    };
+    const body = `Owenflow delegated step approved for ${candidate} against ${approved} at ${step}`;
+    const reviews = [{ ...stepApproval, commit_id: candidate, body }];
+    const metadata = new Map([
+      [pullPath, pull],
+      [`${pullPath}/files?per_page=100&page=1`, files],
+      [`${pullPath}/reviews?per_page=100&page=1`, reviews],
+    ]);
     return decidePullRequestScope({
       repository, number: 14, base: approved, head: candidate,
-      policy: { delegatedPaths: [step], stepTasks: [], platformApproverIds: [] },
+      policy: { delegatedPaths: [step], delegatedReview, stepTasks: [], platformApproverIds: [] },
       async get(path) {
-        if (path === pullPath) return {
-          number: 14, state: 'open', changed_files: 1, user: { id: author },
-          base: { repo: { full_name: repository }, ref: 'main', sha: approved }, head: { sha: candidate },
-        };
-        if (path.startsWith(`${pullPath}/files?`)) return files;
+	if (metadata.has(path)) return metadata.get(path);
         if (path.startsWith(`${repoPath}/compare/`)) return { merge_base_commit: { sha: gitBase } };
         const sha = path.split('/').at(-1);
         if (path.startsWith(`${repoPath}/git/commits/`)) return { sha, tree: { sha: git('rev-parse', `${sha}^{tree}`) } };
@@ -224,6 +305,6 @@ test('classifies actual Git tree modes for an ordinary edit and a symlink replac
     });
   }
 
-  assert.deepEqual(await decide(safe), { kind: 'step-only', path: step });
+  assert.deepEqual(await decide(safe), stepDecision);
   await assert.rejects(decide(symlink), /No platform reviewers/);
 });
