@@ -13,4 +13,4 @@ The workflow owner defines the graph, artifact roles, schemas, and acceptance ca
 
 Before adding or moving a file, identify which example or package owns it and use the [repository filing rules](docs/charter.md#where-files-belong).
 
-Use Sol for implementation and independent verification. Preserve protected review, packaging and permission controls. Keep credentials, tenant payloads and local operational records outside this repository.
+Keep optional review assistance in the active conversation and run deterministic verification in CI. Preserve protected review, packaging and permission controls. Keep sensitive data outside this repository.
