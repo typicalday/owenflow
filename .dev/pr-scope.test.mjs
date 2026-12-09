@@ -29,7 +29,7 @@ const approval = {
 };
 const stepApproval = {
   ...approval,
-  user: { id: delegatedReview.reviewerId, type: 'Bot', login: 'owenflow-reviewer[bot]' },
+  user: { id: delegatedReview.reviewerId, type: 'Bot', login: 'typicalday-reviewer[bot]' },
   body: `Owenflow delegated step approved for ${head} against ${base} at ${step}`,
 };
 const stepDecision = { kind: 'step-only', path: step, reviewerId: delegatedReview.reviewerId, reviewId: stepApproval.id };
@@ -134,6 +134,7 @@ for (const [name, reviews] of [
   ['generic approval', [{ ...stepApproval, body: 'LGTM' }]],
   ['human platform approval', [approval]],
   ['publisher self approval', [{ ...stepApproval, user: { id: author, type: 'Bot' } }]],
+  ['former Owenflow reviewer bot', [{ ...stepApproval, user: { id: 366716693, type: 'Bot', login: 'owenflow-reviewer[bot]' } }]],
   ['wrong reviewer bot login', [{ ...stepApproval, user: { ...stepApproval.user, login: 'other[bot]' } }]],
   ['reviewer is not a bot', [{ ...stepApproval, user: { id: delegatedReview.reviewerId, type: 'User' } }]],
   ['dismissed approval', [{ ...stepApproval, state: 'DISMISSED' }]],

@@ -9,7 +9,7 @@ const fileStatuses = new Set(['added', 'removed', 'modified', 'renamed', 'copied
 const decisiveReviews = new Set(['APPROVED', 'CHANGES_REQUESTED', 'DISMISSED']);
 const nonDecisiveReviews = new Set(['COMMENTED', 'PENDING']);
 const publisherLogin = 'owenflow-publisher[bot]';
-const reviewerLogin = 'owenflow-reviewer[bot]';
+const reviewerLogin = 'typicalday-reviewer[bot]';
 const positiveId = (value) => Number.isSafeInteger(value) && value > 0;
 
 function need(condition, message) {
